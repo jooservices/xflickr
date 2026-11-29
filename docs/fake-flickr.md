@@ -36,3 +36,12 @@ same getSizes rule to ordinary photo IDs for tests.
 `make gen` generates the embedded JPEG from fixed dimensions, colors, and
 shapes, producing reproducible image bytes. No real Flickr API credentials are
 needed.
+
+## Contract fixtures
+
+Every Flickr method the client calls has a response fixture in
+`backend/pkg/flickr/testdata/<method>.json` in Flickr's JSON envelope. The
+fixtures are checked in and never fetched: CI and tests do not use a real
+Flickr key. `TestEveryClientMethodHasAContractFixture` fails when a method is
+added to the client without a fixture, or when a fixture is not an `ok`
+envelope, and the method tests call each typed function against its fixture.
