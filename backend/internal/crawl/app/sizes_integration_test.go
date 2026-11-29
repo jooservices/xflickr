@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -318,6 +319,59 @@ func TestPhotoLaneRunsOptionalFacetForAccountConfirmedPhoto(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "confirmed by account") {
 		t.Fatalf("stored photo info = %s, want the fetched account-confirmed facet", data)
+	}
+}
+
+func TestPhotoFacetsResumeAndSkipWithPostgres(t *testing.T) {
+	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
+		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use this worktree's configured PostgreSQL database")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	pool := dbtest.Open(t, sizesIntegrationDatabase(t))
+	repository, err := catalogpostgres.New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	photoID := time.Now().UnixNano() % 1_000_000_000
+	owner := fmt.Sprintf("facet-resume-%d", time.Now().UnixNano())
+	updatedAt := time.Now().UTC().Truncate(time.Microsecond)
+	if _, err := pool.Exec(ctx, `INSERT INTO people(nsid,username) VALUES($1,$1)`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO photos(id,owner_nsid,last_update,visibility,sizes_status,sizes_checked_at,raw,content_hash)
+		VALUES($1,$2,$3,'public','confirmed',$3,'{}',decode(repeat('ab',32),'hex'))`, photoID, owner, updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM photos WHERE id=$1`, photoID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM people WHERE nsid=$1`, owner)
+	})
+
+	client := &photoFacetClientFake{comments: commentPages(3), failAtPage: 3, failWith: NewQuotaWaitError(errors.New("quota exceeded"), time.Minute)}
+	worker := PhotoFacets{Store: repository, Flickr: client, Now: func() time.Time { return updatedAt.Add(time.Minute) }}
+	job := PhotoFacetJob{PhotoID: photoID, KeyID: 1, Facet: PhotoCommentsFacet}
+	var waiting *QuotaWaitError
+	if err := worker.Handle(ctx, job); !errors.As(err, &waiting) {
+		t.Fatalf("first attempt error = %v, want a quota wait", err)
+	}
+	var nextPage int
+	if err := pool.QueryRow(ctx, `SELECT next_page FROM photo_facet_progress WHERE photo_id=$1 AND facet='comments'`, photoID).Scan(&nextPage); err != nil || nextPage != 3 {
+		t.Fatalf("saved next page = %d err=%v, want 3", nextPage, err)
+	}
+
+	client.failAtPage, client.pagesAsked = 0, nil
+	if err := worker.Handle(ctx, job); err != nil || len(client.pagesAsked) != 1 || client.pagesAsked[0] != 3 {
+		t.Fatalf("second attempt err=%v pages=%v, want only page 3", err, client.pagesAsked)
+	}
+	var stored, leftover int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM photo_comments WHERE photo_id=$1), (SELECT count(*) FROM photo_facet_progress WHERE photo_id=$1)`, photoID).Scan(&stored, &leftover); err != nil || stored != 3 || leftover != 0 {
+		t.Fatalf("stored comments=%d leftover progress=%d err=%v, want 3 and 0", stored, leftover, err)
+	}
+
+	client.pagesAsked = nil
+	if err := worker.Handle(ctx, job); err != nil || len(client.pagesAsked) != 0 {
+		t.Fatalf("completed version err=%v pages=%v, want no Flickr call", err, client.pagesAsked)
 	}
 }
 

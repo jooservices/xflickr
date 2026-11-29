@@ -48,10 +48,10 @@ func TestPhotoFacetClientUsesFakeFlickrAndPhotoQuota(t *testing.T) {
 	if _, err := client.PhotosGetAllContexts(ctx, 7, photoID); err != nil {
 		t.Fatalf("PhotosGetAllContexts(): %v", err)
 	}
-	if comments, err := client.PhotosCommentsGetList(ctx, 7, photoID, 1); err != nil || len(comments.Items) != 0 {
+	if comments, err := client.PhotosCommentsGetList(ctx, 7, photoID, 1, 50); err != nil || len(comments.Items) != 0 {
 		t.Fatalf("PhotosCommentsGetList()=%+v err=%v", comments, err)
 	}
-	if favorites, err := client.PhotosGetFavorites(ctx, 7, photoID, 1); err != nil || len(favorites.Items) != 1 {
+	if favorites, err := client.PhotosGetFavorites(ctx, 7, photoID, 1, 50); err != nil || len(favorites.Items) != 1 {
 		t.Fatalf("PhotosGetFavorites()=%+v err=%v", favorites, err)
 	}
 	if governor.acquired != 5 || governor.completed != 5 || governor.wrongClass {
@@ -120,6 +120,27 @@ func TestPhotoFacetSettingsReadsApplicationDefaults(t *testing.T) {
 	}
 	if _, err := (photoFacetSettings{settings: settingsapp.New(photoFacetSettingsRepository{err: errors.New("read failed")})}).PhotoFacets(context.Background()); err == nil {
 		t.Fatal("PhotoFacets() swallowed settings error")
+	}
+}
+
+func TestPhotoFacetSettingsReadsPageLimits(t *testing.T) {
+	snapshot := settingsdomain.DefaultSnapshot()
+	pages := snapshot.Settings[settingsdomain.PhotoFacetMaxPages]
+	pages.Value = json.RawMessage("7")
+	snapshot.Settings[settingsdomain.PhotoFacetMaxPages] = pages
+	size := snapshot.Settings[settingsdomain.PhotoFacetPageSize]
+	size.Value = json.RawMessage("20")
+	snapshot.Settings[settingsdomain.PhotoFacetPageSize] = size
+	settings := photoFacetSettings{settings: settingsapp.New(photoFacetSettingsRepository{snapshot: snapshot})}
+	got, err := settings.PhotoFacetLimits(context.Background())
+	if err != nil || got != (crawlapp.PhotoFacetLimits{MaxPages: 7, PageSize: 20}) {
+		t.Fatalf("PhotoFacetLimits()=%+v err=%v", got, err)
+	}
+	if _, err := (photoFacetSettings{}).PhotoFacetLimits(context.Background()); err == nil {
+		t.Fatal("PhotoFacetLimits() without settings succeeded")
+	}
+	if _, err := (photoFacetSettings{settings: settingsapp.New(photoFacetSettingsRepository{err: errors.New("read failed")})}).PhotoFacetLimits(context.Background()); err == nil {
+		t.Fatal("PhotoFacetLimits() swallowed settings error")
 	}
 }
 

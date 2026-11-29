@@ -114,8 +114,12 @@ remain on `sync`, so optional work has its own worker capacity. A photo cannot
 receive optional work until a current global or eligible photo-owner account
 size result has been confirmed. Flickr
 not-found and permission errors persist an empty result for that photo version;
-transient failures retry. Comments and favorites fetch up to 200 pages of 50
-items per request, with each request charged to the photo quota.
+transient failures retry. Comments and favorites fetch pages whose size and
+count come from the `photo_facet_page_size` and `photo_facet_max_pages` admin
+settings (defaults 50 and 200; the page size never exceeds 50), with each
+request charged to the photo quota. A facet already stored for the photo
+version is skipped at execution, and pages fetched before a failure are kept
+(see [Optional photo facets](photo-facets.md)).
 
 Optional response data is stored in `photo_info`, `photo_exif`,
 `photo_contexts`, `photo_comments`, and `photo_favorites`; `photo_facet_status`

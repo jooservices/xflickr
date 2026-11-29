@@ -172,6 +172,7 @@ func TestSetPhotoFacetRollsBackFailuresAndValidatesData(t *testing.T) {
 		{name: "begin", db: &photoFacetDBFake{beginErr: boom}, facet: "info", data: `{}`, wantError: boom},
 		{name: "facet write", db: &photoFacetDBFake{execErrAt: 1, execErr: boom}, facet: "info", data: `{}`, wantError: boom},
 		{name: "status write", db: &photoFacetDBFake{execErrAt: 2, execErr: boom}, facet: "info", data: `{}`, wantError: boom},
+		{name: "progress clear", db: &photoFacetDBFake{execErrAt: 3, execErr: boom}, facet: "info", data: `{}`, wantError: boom},
 		{name: "batch write", db: &photoFacetDBFake{batch: &repositoryTestBatch{errs: []error{boom}}}, facet: "comments", data: `[{"id":"c1"}]`, wantError: boom},
 		{name: "commit", db: &photoFacetDBFake{commitErr: boom}, facet: "info", data: `{}`, wantError: boom},
 	} {

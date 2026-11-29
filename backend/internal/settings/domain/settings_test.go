@@ -51,6 +51,8 @@ func TestMergeSeededDefaults(t *testing.T) {
 		PhotoContextsEnabled:      true,
 		PhotoCommentsEnabled:      false,
 		PhotoFavoritesEnabled:     false,
+		PhotoFacetMaxPages:        200,
+		PhotoFacetPageSize:        50,
 		PerKeyReadyCap:            100,
 		NodeReadyCap:              500,
 		MediaReadyCap:             100,
@@ -184,6 +186,8 @@ func TestJSONSchemaPerKey(t *testing.T) {
 		PhotoContextsEnabled:  `{"type":"boolean"}`,
 		PhotoCommentsEnabled:  `{"type":"boolean"}`,
 		PhotoFavoritesEnabled: `{"type":"boolean"}`,
+		PhotoFacetMaxPages:    `{"type":"integer","minimum":1,"maximum":10000}`,
+		PhotoFacetPageSize:    `{"type":"integer","minimum":1,"maximum":50}`,
 		QueueReclaimBatchSize: `{"type":"integer","minimum":1,"maximum":10000}`,
 	}
 	if len(Keys()) != len(schemas) {

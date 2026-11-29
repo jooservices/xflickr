@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"strconv"
 )
 
 // Definition is the application-level value and policy for a setting.
@@ -75,6 +76,8 @@ func Defaults() []Definition {
 		{Key: PhotoContextsEnabled, Value: json.RawMessage("true"), UserOverridable: false},
 		{Key: PhotoCommentsEnabled, Value: json.RawMessage("false"), UserOverridable: false},
 		{Key: PhotoFavoritesEnabled, Value: json.RawMessage("false"), UserOverridable: false},
+		{Key: PhotoFacetMaxPages, Value: json.RawMessage(strconv.Itoa(DefaultPhotoFacetMaxPages)), UserOverridable: false, Min: floatPointer(1), Max: floatPointer(MaxPhotoFacetMaxPages)},
+		{Key: PhotoFacetPageSize, Value: json.RawMessage(strconv.Itoa(DefaultPhotoFacetPageSize)), UserOverridable: false, Min: floatPointer(1), Max: floatPointer(MaxPhotoFacetPageSize)},
 		{Key: RegistrationOpen, Value: json.RawMessage("false"), UserOverridable: false},
 		{Key: PerKeyReadyCap, Value: json.RawMessage("100"), UserOverridable: false, Min: floatPointer(0)},
 		{Key: NodeReadyCap, Value: json.RawMessage("500"), UserOverridable: false, Min: floatPointer(0)},

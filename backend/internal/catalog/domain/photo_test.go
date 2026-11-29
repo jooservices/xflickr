@@ -49,3 +49,26 @@ func TestPhotoValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoFacetProgressValid(t *testing.T) {
+	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	valid := PhotoFacetProgress{PhotoID: 42, Facet: "comments", PhotoUpdatedAt: at, PageSize: 50, NextPage: 2, Data: []byte(`[]`), SavedAt: at}
+	if !valid.Valid() {
+		t.Fatal("complete progress was rejected")
+	}
+	for name, change := range map[string]func(*PhotoFacetProgress){
+		"photo":   func(p *PhotoFacetProgress) { p.PhotoID = 0 },
+		"facet":   func(p *PhotoFacetProgress) { p.Facet = "" },
+		"version": func(p *PhotoFacetProgress) { p.PhotoUpdatedAt = time.Time{} },
+		"size":    func(p *PhotoFacetProgress) { p.PageSize = 0 },
+		"page":    func(p *PhotoFacetProgress) { p.NextPage = 1 },
+		"saved":   func(p *PhotoFacetProgress) { p.SavedAt = time.Time{} },
+		"data":    func(p *PhotoFacetProgress) { p.Data = []byte(`{`) },
+	} {
+		invalid := valid
+		change(&invalid)
+		if invalid.Valid() {
+			t.Errorf("progress with an invalid %s was accepted", name)
+		}
+	}
+}

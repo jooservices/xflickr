@@ -33,7 +33,8 @@ func (r *Repository) LoadPhotoFacetSource(ctx context.Context, id int64) (domain
 }
 
 // SetPhotoFacet replaces one photo's optional facet data and records the
-// photo version only after the data writes succeed.
+// photo version only after the data writes succeed. The same transaction drops
+// the facet's saved page progress, which the completed data supersedes.
 func (r *Repository) SetPhotoFacet(ctx context.Context, update domain.PhotoFacetUpdate) error {
 	photoID, facet, photoUpdatedAt, fetchedAt := update.PhotoID, update.Facet, update.PhotoUpdatedAt, update.FetchedAt
 	if !r.validPhotoFacetUpdate(ctx, update) {
@@ -62,6 +63,9 @@ func (r *Repository) SetPhotoFacet(ctx context.Context, update domain.PhotoFacet
 		photoID, facet, photoUpdatedAt, fetchedAt)
 	if err != nil {
 		return fmt.Errorf("catalog: mark photo %d %s facet complete: %w", photoID, facet, err)
+	}
+	if _, err := database.Exec(ctx, `DELETE FROM photo_facet_progress WHERE photo_id=$1 AND facet=$2`, photoID, facet); err != nil {
+		return fmt.Errorf("catalog: clear photo %d %s facet progress: %w", photoID, facet, err)
 	}
 	if tx != nil {
 		if err := tx.Commit(ctx); err != nil {

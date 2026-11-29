@@ -261,6 +261,7 @@ every foreign key that today references `photos (id)` stops compiling:
 - `photo_enrichments.photo_id`
 - `photo_exif.photo_id`
 - `photo_facet_status.photo_id`
+- `photo_facet_progress.photo_id`
 - `photo_favorites.photo_id`
 - `photo_info.photo_id`
 

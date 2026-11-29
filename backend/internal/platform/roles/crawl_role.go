@@ -143,21 +143,21 @@ func (c photoFacetClient) PhotosGetAllContexts(ctx context.Context, keyID int64,
 	return result, err
 }
 
-func (c photoFacetClient) PhotosCommentsGetList(ctx context.Context, keyID int64, photoID string, page int) (flickrclient.Page[flickrclient.PhotoComment], error) {
+func (c photoFacetClient) PhotosCommentsGetList(ctx context.Context, keyID int64, photoID string, page, perPage int) (flickrclient.Page[flickrclient.PhotoComment], error) {
 	var result flickrclient.Page[flickrclient.PhotoComment]
 	err := c.call(ctx, keyID, "flickr.photos.comments.getList", "photo_comments", func(callCtx context.Context, credentials flickrclient.Credentials) error {
 		var callErr error
-		result, callErr = c.Client.PhotosCommentsGetList(callCtx, credentials, photoID, flickrclient.ListOptions{PerPage: 50, Page: page})
+		result, callErr = c.Client.PhotosCommentsGetList(callCtx, credentials, photoID, flickrclient.ListOptions{PerPage: perPage, Page: page})
 		return callErr
 	})
 	return result, err
 }
 
-func (c photoFacetClient) PhotosGetFavorites(ctx context.Context, keyID int64, photoID string, page int) (flickrclient.Page[flickrclient.PhotoFavorite], error) {
+func (c photoFacetClient) PhotosGetFavorites(ctx context.Context, keyID int64, photoID string, page, perPage int) (flickrclient.Page[flickrclient.PhotoFavorite], error) {
 	var result flickrclient.Page[flickrclient.PhotoFavorite]
 	err := c.call(ctx, keyID, "flickr.photos.getFavorites", "photo_favorites", func(callCtx context.Context, credentials flickrclient.Credentials) error {
 		var callErr error
-		result, callErr = c.Client.PhotosGetFavorites(callCtx, credentials, photoID, flickrclient.ListOptions{PerPage: 50, Page: page})
+		result, callErr = c.Client.PhotosGetFavorites(callCtx, credentials, photoID, flickrclient.ListOptions{PerPage: perPage, Page: page})
 		return callErr
 	})
 	return result, err
@@ -211,6 +211,19 @@ func (s photoFacetSettings) PhotoFacets(ctx context.Context) (scheduleapp.PhotoF
 		Contexts: configured.PhotoContextsEnabled, Comments: configured.PhotoCommentsEnabled,
 		Favorites: configured.PhotoFavoritesEnabled,
 	}, nil
+}
+
+// PhotoFacetLimits returns the administrator's page limits for the paged
+// optional photo facets.
+func (s photoFacetSettings) PhotoFacetLimits(ctx context.Context) (crawlapp.PhotoFacetLimits, error) {
+	if s.settings == nil {
+		return crawlapp.PhotoFacetLimits{}, errors.New("crawl: photo facet settings service is required")
+	}
+	configured, err := s.settings.Effective(ctx, 0)
+	if err != nil {
+		return crawlapp.PhotoFacetLimits{}, err
+	}
+	return crawlapp.PhotoFacetLimits{MaxPages: configured.PhotoFacetMaxPages, PageSize: configured.PhotoFacetPageSize}, nil
 }
 
 func buildCrawlHandler(pool *pgxpool.Pool) (crawlhttp.CrawlHandler, error) {
