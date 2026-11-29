@@ -17,7 +17,7 @@
     "gen:api": "redocly bundle ../contracts/openapi/openapi.yaml --output ../.tmp/openapi.bundle.yaml && orval --config orval.config.ts && prettier --write src/shared/api/gen src/shared/api/zod",
     "test": "vitest run --coverage",
     "e2e": "playwright test",
-    "test:e2e": "npm run e2e",
+    "test:e2e": "npm run e2e --",
     "e2e:mocked": "playwright test --config playwright.mocked.config.ts"
   },
   "dependencies": {
