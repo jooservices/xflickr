@@ -158,6 +158,9 @@ type photoFacetStoreFake struct {
 	lastPhotoUpdatedAt time.Time
 	lastFetchedAt      time.Time
 	data               map[string][]byte
+	saveCtxErr         error
+	saveDeadline       time.Time
+	saveHasDeadline    bool
 }
 
 func (s *photoFacetStoreFake) LoadPhotoFacetSource(context.Context, int64) (catalog.PhotoFacetSource, bool, error) {
@@ -175,7 +178,9 @@ func (s *photoFacetStoreFake) LoadPhotoFacetProgress(context.Context, int64, str
 	return *s.progress, true, s.progressErr
 }
 
-func (s *photoFacetStoreFake) SavePhotoFacetProgress(_ context.Context, progress catalog.PhotoFacetProgress) error {
+func (s *photoFacetStoreFake) SavePhotoFacetProgress(ctx context.Context, progress catalog.PhotoFacetProgress) error {
+	s.saveCtxErr = ctx.Err()
+	s.saveDeadline, s.saveHasDeadline = ctx.Deadline()
 	if s.saveProgressErr != nil {
 		return s.saveProgressErr
 	}
@@ -217,6 +222,7 @@ type photoFacetClientFake struct {
 	perPageAsked  int
 	failAtPage    int
 	failWith      error
+	onFail        func()
 }
 
 func (f *photoFacetClientFake) PhotosGetInfo(_ context.Context, _ int64, _ string, secret string) (flickr.PhotoInfo, error) {
@@ -239,6 +245,9 @@ func (f *photoFacetClientFake) PhotosCommentsGetList(_ context.Context, _ int64,
 	f.commentCalls++
 	f.pagesAsked, f.perPageAsked = append(f.pagesAsked, page), perPage
 	if f.failAtPage == page {
+		if f.onFail != nil {
+			f.onFail()
+		}
 		return flickr.Page[flickr.PhotoComment]{}, f.failWith
 	}
 	return f.comments[page], f.commentsErr
@@ -468,5 +477,25 @@ func TestPhotoFacetsRejectUnusableLimits(t *testing.T) {
 		if err == nil || client.commentCalls != 0 {
 			t.Errorf("%s: err=%v calls=%d, want a refusal before any Flickr call", name, err, client.commentCalls)
 		}
+	}
+}
+
+// The progress of a canceled job is still saved, but under a deadline of its
+// own so a stuck database cannot hold the worker.
+func TestPhotoFacetProgressIsSavedAfterCancellationUnderItsOwnDeadline(t *testing.T) {
+	version := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	store := readyCommentsStore(version)
+	parent, cancel := context.WithCancel(context.Background())
+	client := &photoFacetClientFake{comments: commentPages(3), failAtPage: 3, failWith: context.Canceled, onFail: cancel}
+	handler := PhotoFacets{Store: store, Flickr: client, Now: func() time.Time { return version }}
+
+	if err := handler.Handle(parent, commentsJob); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Handle() error = %v, want context canceled", err)
+	}
+	if store.saves != 1 || store.saveCtxErr != nil {
+		t.Fatalf("progress saves = %d, context error at save = %v; want one save under a live context", store.saves, store.saveCtxErr)
+	}
+	if !store.saveHasDeadline || time.Until(store.saveDeadline) > photoFacetProgressSaveTimeout {
+		t.Fatalf("progress save deadline = %v, %v; want a finite deadline of at most %s", store.saveDeadline, store.saveHasDeadline, photoFacetProgressSaveTimeout)
 	}
 }

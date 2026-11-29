@@ -271,6 +271,9 @@ func resumePhotoFacetPages[T any](ctx context.Context, h PhotoFacets, job PhotoF
 	return items, saved.NextPage, nil
 }
 
+// photoFacetProgressSaveTimeout bounds the save of progress that runs after the job context ended.
+const photoFacetProgressSaveTimeout = 10 * time.Second
+
 // keepPhotoFacetProgress saves the pages fetched before cause stopped the job
 // and returns cause. A terminal Flickr error leaves nothing worth resuming.
 func keepPhotoFacetProgress[T any](ctx context.Context, h PhotoFacets, job PhotoFacetJob, source catalog.PhotoFacetSource, limits PhotoFacetLimits, items []T, next int, cause error) error {
@@ -280,7 +283,10 @@ func keepPhotoFacetProgress[T any](ctx context.Context, h PhotoFacets, job Photo
 	data, err := json.Marshal(items)
 	if err == nil {
 		// A canceled job context is the usual reason to stop, and the progress must still be kept.
-		err = h.Store.SavePhotoFacetProgress(context.WithoutCancel(ctx), catalog.PhotoFacetProgress{
+		// Detaching from it also drops its deadline, so the save gets a short one of its own.
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), photoFacetProgressSaveTimeout)
+		defer cancel()
+		err = h.Store.SavePhotoFacetProgress(saveCtx, catalog.PhotoFacetProgress{
 			PhotoID: job.PhotoID, Facet: job.Facet, PhotoUpdatedAt: source.LastUpdate,
 			PageSize: limits.PageSize, NextPage: next, Data: data, SavedAt: h.now(),
 		})
