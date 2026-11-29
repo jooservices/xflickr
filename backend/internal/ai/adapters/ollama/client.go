@@ -42,6 +42,7 @@ type Client struct {
 	httpClient *http.Client
 	semaphore  chan struct{}
 	breaker    *breaker.Breaker
+	latency    latencyMetric
 
 	metadataMu sync.Mutex
 	version    string
@@ -61,6 +62,10 @@ func New(config Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Ollama circuit breaker: %w", err)
 	}
+	latency, err := newLatencyMetric()
+	if err != nil {
+		return nil, err
+	}
 	httpClient := config.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{}
@@ -72,6 +77,7 @@ func New(config Config) (*Client, error) {
 		httpClient: httpClient,
 		semaphore:  make(chan struct{}, config.Concurrency),
 		breaker:    providerBreaker,
+		latency:    latency,
 	}, nil
 }
 
@@ -158,46 +164,74 @@ func (c *Client) modelVersion(ctx context.Context) (string, error) {
 	return c.version, nil
 }
 
+// post sends one JSON request to Ollama and records its duration.
 func (c *Client) post(ctx context.Context, endpoint string, payload, result any) error {
-	body, err := json.Marshal(payload)
+	started := time.Now()
+	err := c.exchange(ctx, endpoint, payload, result)
+	c.latency.observe(ctx, endpoint, time.Since(started), err)
+	return err
+}
+
+func (c *Client) exchange(ctx context.Context, endpoint string, payload, result any) error {
+	request, err := c.newRequest(ctx, endpoint, payload)
 	if err != nil {
-		return fmt.Errorf("encode Ollama %s request: %w", endpoint, err)
+		return err
 	}
-	requestURL := c.baseURL.JoinPath(endpoint).String()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("create Ollama %s request: %w", endpoint, err)
-	}
-	request.Header.Set("Content-Type", "application/json")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return fmt.Errorf("ollama %s request: %w", endpoint, err)
 	}
 	defer response.Body.Close()
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	responseBody, err := readBody(endpoint, response.Body)
 	if err != nil {
-		return fmt.Errorf("read Ollama %s response: %w", endpoint, err)
-	}
-	if len(responseBody) > maxResponseBytes {
-		return fmt.Errorf("%w: Ollama %s response exceeds %d bytes", aiapp.ErrInvalidResponse, endpoint, maxResponseBytes)
+		return err
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		var providerError struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(responseBody, &providerError)
-		if response.StatusCode == http.StatusBadRequest && isEmbeddingContextError(endpoint, providerError.Error) {
-			return fmt.Errorf("%w: Ollama rejected embedding input: %s", aiapp.ErrInvalidTexts, providerError.Error)
-		}
-		if strings.TrimSpace(providerError.Error) == "" {
-			return fmt.Errorf("ollama %s returned HTTP %d", endpoint, response.StatusCode)
-		}
-		return fmt.Errorf("ollama %s: %s", endpoint, providerError.Error)
+		return statusError(endpoint, response.StatusCode, responseBody)
 	}
 	if err := json.Unmarshal(responseBody, result); err != nil {
 		return fmt.Errorf("%w: decode Ollama %s response: %w", aiapp.ErrInvalidResponse, endpoint, err)
 	}
 	return nil
+}
+
+func (c *Client) newRequest(ctx context.Context, endpoint string, payload any) (*http.Request, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("encode Ollama %s request: %w", endpoint, err)
+	}
+	requestURL := c.baseURL.JoinPath(endpoint).String()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("create Ollama %s request: %w", endpoint, err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	return request, nil
+}
+
+func readBody(endpoint string, body io.Reader) ([]byte, error) {
+	responseBody, err := io.ReadAll(io.LimitReader(body, maxResponseBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read Ollama %s response: %w", endpoint, err)
+	}
+	if len(responseBody) > maxResponseBytes {
+		return nil, fmt.Errorf("%w: Ollama %s response exceeds %d bytes", aiapp.ErrInvalidResponse, endpoint, maxResponseBytes)
+	}
+	return responseBody, nil
+}
+
+func statusError(endpoint string, status int, responseBody []byte) error {
+	var providerError struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(responseBody, &providerError)
+	if status == http.StatusBadRequest && isEmbeddingContextError(endpoint, providerError.Error) {
+		return fmt.Errorf("%w: Ollama rejected embedding input: %s", aiapp.ErrInvalidTexts, providerError.Error)
+	}
+	if strings.TrimSpace(providerError.Error) == "" {
+		return fmt.Errorf("ollama %s returned HTTP %d", endpoint, status)
+	}
+	return fmt.Errorf("ollama %s: %s", endpoint, providerError.Error)
 }
 
 func isEmbeddingContextError(endpoint, message string) bool {
