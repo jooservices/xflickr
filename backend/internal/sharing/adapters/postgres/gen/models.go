@@ -935,6 +935,16 @@ type PhotoExif struct {
 	FetchedAt pgtype.Timestamptz
 }
 
+type PhotoFacetProgress struct {
+	PhotoID        int64
+	Facet          string
+	PhotoUpdatedAt pgtype.Timestamptz
+	PageSize       int32
+	NextPage       int32
+	Data           []byte
+	SavedAt        pgtype.Timestamptz
+}
+
 type PhotoFacetStatus struct {
 	PhotoID        int64
 	Facet          string
