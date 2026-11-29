@@ -46,7 +46,9 @@ describe('AddKeyModal keyboard behaviour', () => {
     renderModal();
     const dialog = screen.getByTestId('wizard-addkey-modal');
     const controls = Array.from(
-      dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])'),
+      dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled])',
+      ),
     );
     const first = controls[0] as HTMLElement;
     const last = controls.at(-1) as HTMLElement;
