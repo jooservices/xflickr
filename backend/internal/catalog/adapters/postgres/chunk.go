@@ -19,3 +19,9 @@ func forEachChunk[T any](items []T, size int, fn func([]T) error) error {
 	}
 	return nil
 }
+
+// ForEachChunk exposes forEachChunk to catalog adapter packages so they chunk
+// with the same size rule as the base repository.
+func ForEachChunk[T any](items []T, size int, fn func([]T) error) error {
+	return forEachChunk(items, size, fn)
+}

@@ -66,3 +66,14 @@ func TestForEachChunkSplitsAndStopsOnError(t *testing.T) {
 		t.Fatal("non-positive size was accepted")
 	}
 }
+
+func TestExportedForEachChunkDelegates(t *testing.T) {
+	var sizes []int
+	err := ForEachChunk([]int{1, 2, 3}, 2, func(c []int) error {
+		sizes = append(sizes, len(c))
+		return nil
+	})
+	if err != nil || len(sizes) != 2 || sizes[0] != 2 || sizes[1] != 1 {
+		t.Fatalf("sizes=%v err=%v", sizes, err)
+	}
+}

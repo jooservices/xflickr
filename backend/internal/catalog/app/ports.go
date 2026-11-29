@@ -31,4 +31,8 @@ type Observation struct {
 // Observer records catalog provenance in the caller's transaction.
 type Observer interface {
 	Observe(context.Context, Observation) error
+	// ObserveMany records a batch with one statement per user, account and
+	// record kind and chunk. An invalid fact rejects the whole batch before any
+	// statement runs.
+	ObserveMany(context.Context, []Observation) error
 }
