@@ -29,6 +29,16 @@ photo ID, and exclude tombstones before applying the limit. The partial
 selection. Migration `20261112030000_photos_owner_download_id_idx.sql` builds
 the partition indexes concurrently.
 
+The media role registers a `media.fetch` handler for the `media` queue. For one
+`{download_id, photo_id}` it reads the photo's `Original` size URL from the stored
+sizes, streams the file into the blob store through the CDN fetcher (which
+retries transport failures itself), records an `assets` row with the SHA-256,
+byte count and an expiry of `BLOB_MAX_TTL`, and settles the item `ready`. A photo
+with no original size fails with `original_unavailable`, and a fetch that gives
+up fails with `fetch_failed`; both show in `manifest.csv`. A cancelled context or
+a database error is returned so the queue retries the job. Settling the last
+item queues `media.pack`.
+
 Once every item is ready or failed, a `media.pack` job streams ready originals
 into ZIP parts using the stored method. Each part is capped at 2 GiB and stored
 in the configured blob store. The final part contains `manifest.csv`, with a

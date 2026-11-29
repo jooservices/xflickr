@@ -11,6 +11,7 @@ import (
 	catalogdownloadspostgres "github.com/jooservices/xflickr/internal/catalog/adapters/downloads/postgres"
 	catalogpostgres "github.com/jooservices/xflickr/internal/catalog/adapters/postgres"
 	catalogapp "github.com/jooservices/xflickr/internal/catalog/app"
+	mediacdn "github.com/jooservices/xflickr/internal/media/adapters/cdn"
 	mediahttp "github.com/jooservices/xflickr/internal/media/adapters/http"
 	medialocal "github.com/jooservices/xflickr/internal/media/adapters/local"
 	mediapostgres "github.com/jooservices/xflickr/internal/media/adapters/postgres"
@@ -58,13 +59,14 @@ func (mediaRole) Run(ctx context.Context) error {
 	}
 	events := platformsse.Publisher{Client: redisClient, Channel: cfg.Redis.Prefix + "events"}
 	packer := mediaapp.Packer{Blobs: blobs, Repo: mediapostgres.Downloads{Pool: pool, Events: events}}
-	if err := queueAdapter.RegisterWithOptions("media.pack", func(ctx context.Context, job queue.Job) error {
-		args, err := mediaapp.ParsePackJob(job.Args)
-		if err != nil {
-			return err
-		}
-		return packer.Pack(ctx, args.DownloadID)
-	}, queue.Options{Queue: "media", MaxAttempts: 3, LeaseTimeout: 2 * time.Hour}); err != nil {
+	fetcher := mediaapp.ItemFetcher{
+		Source:  mediapostgres.OriginalSource{Pool: pool},
+		Fetcher: &mediaapp.Fetcher{Blobs: blobs, HTTP: mediacdn.New(nil)},
+		Assets:  assets,
+		Settle:  mediapostgres.Downloads{Pool: pool, Jobs: queueAdapter, Events: events},
+		TTL:     cfg.Blob.MaxTTL,
+	}
+	if err := registerMediaHandlers(queueAdapter, packer, fetcher); err != nil {
 		return err
 	}
 	configureRoleReadiness(ctx, "media", postgresDependency(pool), redisDependency(redisClient), blobStoreDependency(blobs))
