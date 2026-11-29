@@ -1,6 +1,7 @@
 # package-pattern | reason
 cmd/* | Command entry points are exercised through process-level flows, not package coverage.
 internal/catalog/adapters/postgres/gen | sqlc-generated PostgreSQL query code.
+internal/media/adapters/postgres/gen | sqlc-generated PostgreSQL query code.
 internal/platform/adapters/postgres/gen | sqlc-generated PostgreSQL query code.
 internal/settings/adapters/postgres/gen | sqlc-generated PostgreSQL query code.
 internal/sharing/adapters/postgres/gen | sqlc-generated PostgreSQL query code.

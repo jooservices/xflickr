@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jooservices/xflickr/internal/media/adapters/postgres/gen"
 	"github.com/jooservices/xflickr/internal/platform/queue"
 )
 
@@ -53,22 +54,11 @@ func (r Downloads) checkContinuation(ctx context.Context, photoID, userID int64,
 }
 
 func lockWaitingDownloads(ctx context.Context, tx pgx.Tx, photoID, userID int64) ([]int64, error) {
-	rows, err := tx.Query(ctx, `SELECT d.id FROM downloads d WHERE ($2::bigint=0 OR d.user_id=$2)
-AND EXISTS (SELECT 1 FROM download_items di WHERE di.download_id=d.id AND di.photo_id=$1 AND di.state='waiting_sizes')
-ORDER BY d.id FOR UPDATE`, photoID, userID)
+	ids, err := gen.New(tx).LockWaitingDownloads(ctx, gen.LockWaitingDownloadsParams{PhotoID: photoID, Column2: userID})
 	if err != nil {
 		return nil, fmt.Errorf("media: lock waiting downloads: %w", err)
 	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("media: scan waiting download: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return ids, nil
 }
 
 func (r Downloads) resolveDownloadSizes(ctx context.Context, tx pgx.Tx, id int64, photoID int64, status string) error {
@@ -76,11 +66,11 @@ func (r Downloads) resolveDownloadSizes(ctx context.Context, tx pgx.Tx, id int64
 	if status == "unavailable" {
 		state, failure = "failed", "sizes_unavailable"
 	}
-	tag, err := tx.Exec(ctx, `UPDATE download_items SET state=$3,error=$4 WHERE download_id=$1 AND photo_id=$2 AND state='waiting_sizes'`, id, photoID, state, failure)
+	affected, err := gen.New(tx).ResolveWaitingItem(ctx, gen.ResolveWaitingItemParams{DownloadID: id, PhotoID: photoID, State: state, Error: failure})
 	if err != nil {
 		return fmt.Errorf("media: resolve waiting item: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if affected == 0 {
 		return nil
 	}
 	if state == "failed" {
@@ -90,8 +80,8 @@ func (r Downloads) resolveDownloadSizes(ctx context.Context, tx pgx.Tx, id int64
 }
 
 func enqueuePackIfSettled(ctx context.Context, tx pgx.Tx, jobs queue.JobQueue, downloadID int64) error {
-	var unsettled int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM download_items WHERE download_id=$1 AND state NOT IN ('ready','failed')`, downloadID).Scan(&unsettled); err != nil {
+	unsettled, err := gen.New(tx).CountUnsettledItems(ctx, downloadID)
+	if err != nil {
 		return fmt.Errorf("media: check unsettled download items: %w", err)
 	}
 	if unsettled != 0 {

@@ -214,10 +214,10 @@ func TestPackItemsLoadsSettledRowsAndRejectsBrokenRows(t *testing.T) {
 	}{
 		{name: "TTL error", rowErr: errors.New("ttl"), want: "load download ZIP TTL"},
 		{name: "item query error", queryErr: errors.New("items"), want: "load download items for pack"},
-		{name: "scan error", rows: &mediaRowsStub{index: -1, values: [][]any{{int64(1)}}, scanErr: errors.New("scan")}, want: "scan download pack item"},
+		{name: "scan error", rows: &mediaRowsStub{index: -1, values: [][]any{{int64(1)}}, scanErr: errors.New("scan")}, want: "load download items for pack"},
 		{name: "unsettled", rows: mediaTestRows([]any{int64(9), "name", "blob", int64(1), "", "", "fetching"}), want: "not settled"},
 		{name: "ready without blob", rows: mediaTestRows([]any{int64(9), "name", "", int64(1), "", "", "ready"}), want: "has no asset"},
-		{name: "rows error", rows: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "read download pack items"},
+		{name: "rows error", rows: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "load download items for pack"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := mediaPoolStub{
@@ -270,8 +270,8 @@ func TestPackedOriginalsCompletionAndFailures(t *testing.T) {
 	}{
 		{name: "complete check", rowErr: errors.New("check"), want: "check existing ZIP parts"},
 		{name: "original query", queryErr: errors.New("query"), want: "load originals for ZIP cleanup"},
-		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{true}}}, want: "scan original for ZIP cleanup"},
-		{name: "iteration", rows: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "read originals for ZIP cleanup"},
+		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{true}}}, want: "load originals for ZIP cleanup"},
+		{name: "iteration", rows: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "load originals for ZIP cleanup"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := mediaPoolStub{
@@ -631,8 +631,8 @@ func TestOriginalsInUseListsKeysOfOtherPendingDownloads(t *testing.T) {
 		want     string
 	}{
 		{name: "query", queryErr: errors.New("query"), want: "load shared originals"},
-		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{true}}}, want: "scan shared original"},
-		{name: "iteration", rows: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "read shared originals"},
+		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{true}}}, want: "load shared originals"},
+		{name: "iteration", rows: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "load shared originals"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := mediaPoolStub{query: func(context.Context, string, ...any) (pgx.Rows, error) { return tc.rows, tc.queryErr }}

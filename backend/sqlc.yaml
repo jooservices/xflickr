@@ -41,3 +41,22 @@ sql:
         out: internal/sharing/adapters/postgres/gen
         sql_package: pgx/v5
         emit_interface: true
+  - name: media
+    engine: postgresql
+    schema: migrations
+    queries: internal/media/adapters/postgres/queries
+    gen:
+      go:
+        package: gen
+        out: internal/media/adapters/postgres/gen
+        sql_package: pgx/v5
+        emit_interface: true
+        overrides:
+          - db_type: "pg_catalog.int4"
+            go_type: "int"
+          - db_type: "timestamptz"
+            go_type: "time.Time"
+          - db_type: "download_kind"
+            go_type: "string"
+          - db_type: "download_item_state"
+            go_type: "string"

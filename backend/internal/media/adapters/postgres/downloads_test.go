@@ -34,3 +34,13 @@ func TestDownloadsRejectsInvalidArguments(t *testing.T) {
 		t.Fatal("Create accepted a nil pool")
 	}
 }
+
+func TestNullableInt8MapsOptionalAssetID(t *testing.T) {
+	if got := nullableInt8(nil); got.Valid {
+		t.Fatalf("nil asset id = %+v, want NULL", got)
+	}
+	id := int64(9)
+	if got := nullableInt8(&id); !got.Valid || got.Int64 != 9 {
+		t.Fatalf("asset id = %+v, want 9", got)
+	}
+}
