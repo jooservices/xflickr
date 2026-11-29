@@ -1,5 +1,7 @@
 export { AppTitle } from './ui/app-title';
 export { Icon } from './ui/icon';
+export { FOCUSABLE_SELECTOR, useFocusTrap } from './ui';
+export type { FocusTrapOptions } from './ui';
 export type { IconName } from './ui/icon';
 export {
   EmptyState,

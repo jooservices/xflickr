@@ -1,6 +1,5 @@
 import { useRef } from 'react';
-import { useI18n } from '../../shared';
-import { useDialog } from './useDialog';
+import { useFocusTrap, useI18n } from '../../shared';
 import styles from './keys.module.css';
 
 type RemoveKeyDialogProps = {
@@ -23,7 +22,7 @@ export function RemoveKeyDialog({
   const dialog = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
 
-  useDialog(dialog, onCancel, () => cancel.current?.focus());
+  useFocusTrap(dialog, { onClose: onCancel, focusFirst: () => cancel.current?.focus() });
 
   return (
     <div className={styles.scrim}>

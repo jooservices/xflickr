@@ -1,14 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Icon, useI18n } from '../../shared';
+import { Icon, useFocusTrap, useI18n } from '../../shared';
 import type { MessageKey } from '../../shared/i18n';
 import type { ApiKey } from '../../shared/api/gen/models';
 import { clean, keyPattern, saveKey, secretPattern } from './api';
 import type { KeyFailure } from './api';
 import styles from './AddKeyModal.module.css';
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const bannerCopy: Record<NonNullable<KeyFailure['banner']>, MessageKey> = {
   invalid: 'setup.key.error.invalid',
@@ -35,7 +32,6 @@ export function AddKeyModal({ onAdded, onClose }: AddKeyModalProps) {
   const labelField = useRef<HTMLInputElement>(null);
   const keyField = useRef<HTMLInputElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
-  const onCloseRef = useRef(onClose);
   const sendingRef = useRef(false);
 
   const [label, setLabel] = useState('');
@@ -47,39 +43,7 @@ export function AddKeyModal({ onAdded, onClose }: AddKeyModalProps) {
   const [failure, setFailure] = useState<KeyFailure>({});
   const [sending, setSending] = useState(false);
 
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const container = dialog.current;
-    labelField.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || container === null) return;
-      const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const head = items[0];
-      const tail = items[items.length - 1];
-      if (head === undefined || tail === undefined) return;
-      if (event.shiftKey && document.activeElement === head) {
-        event.preventDefault();
-        tail.focus();
-      } else if (!event.shiftKey && document.activeElement === tail) {
-        event.preventDefault();
-        head.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      if (opener?.isConnected === true) opener.focus();
-    };
-  }, []);
+  useFocusTrap(dialog, { onClose, focusFirst: () => labelField.current?.focus() });
 
   useLayoutEffect(() => {
     if (failure.banner) banner.current?.focus();

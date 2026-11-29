@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
-import { Icon, useI18n } from '../../shared';
+import { Icon, useFocusTrap, useI18n } from '../../shared';
 import type { MessageKey } from '../../shared/i18n';
 import type { ApiKey } from '../../shared/api/gen/models';
 import { clean, keyPattern, saveKey, secretPattern } from '../../features/keys/api';
 import type { KeyFailure } from '../../features/keys/api';
-import { useDialog } from './useDialog';
 import styles from './keys.module.css';
 
 const bannerCopy: Record<NonNullable<KeyFailure['banner']>, MessageKey> = {
@@ -64,7 +63,7 @@ export function AddKeyDialog({ onAdded, onClose }: AddKeyDialogProps) {
   const [failure, setFailure] = useState<KeyFailure>({});
   const [sending, setSending] = useState(false);
 
-  useDialog(dialog, onClose, () => labelField.current?.focus());
+  useFocusTrap(dialog, { onClose, focusFirst: () => labelField.current?.focus() });
 
   const labelInvalid = label.trim().length < 1 || label.trim().length > 80;
   const keyInvalid = !keyPattern.test(clean(key));

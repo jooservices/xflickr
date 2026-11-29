@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import { useFocusTrap } from '../../shared';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -17,7 +18,8 @@ type OverlayOptions = {
 
 /**
  * Focus management shared by menus, popovers, drawers and dialogs: focus moves
- * in on open, Esc closes, and focus returns to the opener on close.
+ * in on open, Esc closes, and focus returns to the opener on close. The
+ * keyboard part is `useFocusTrap`; closing on a pointer outside lives here.
  */
 export function useOverlay<T extends HTMLElement>({
   open,
@@ -33,48 +35,30 @@ export function useOverlay<T extends HTMLElement>({
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  useEffect(() => {
-    if (!open) return undefined;
+  // Declared before the trap so it reads the opener before focus moves in.
+  useLayoutEffect(() => {
+    if (!open || !closeOnOutside) return undefined;
+    const container = ref.current;
     const opener =
       openerRef?.current ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    const container = ref.current;
-    const first = container?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? container)?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (!trap || event.key !== 'Tab' || container === null) return;
-      const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const head = items[0];
-      const tail = items[items.length - 1];
-      if (head === undefined || tail === undefined) return;
-      if (event.shiftKey && document.activeElement === head) {
-        event.preventDefault();
-        tail.focus();
-      } else if (!event.shiftKey && document.activeElement === tail) {
-        event.preventDefault();
-        head.focus();
-      }
-    };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
-      if (!closeOnOutside || !(target instanceof Node)) return;
+      if (!(target instanceof Node)) return;
       if (container?.contains(target) === true || opener?.contains(target) === true) return;
       onCloseRef.current();
     };
-    document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-      if (opener?.isConnected === true) opener.focus();
-    };
-  }, [open, trap, closeOnOutside, openerRef]);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open, closeOnOutside, openerRef]);
+
+  useFocusTrap(ref, {
+    active: open,
+    onClose,
+    selector: FOCUSABLE,
+    trapTab: trap,
+    getOpener: () => openerRef?.current ?? undefined,
+  });
 
   return ref;
 }
