@@ -51,9 +51,9 @@ type Client struct {
 // New validates adapter settings and creates the default five-failure,
 // sixty-second circuit breaker.
 func New(config Config) (*Client, error) {
-	baseURL, err := url.Parse(strings.TrimSpace(config.URL))
-	if err != nil || baseURL == nil || !baseURL.IsAbs() || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
-		return nil, fmt.Errorf("%w: Ollama URL must be an absolute HTTP URL without credentials or query", aiapp.ErrInvalidConfiguration)
+	baseURL, err := parseBaseURL(config.URL)
+	if err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(config.Model) == "" || config.Timeout <= 0 || config.Concurrency < 1 {
 		return nil, fmt.Errorf("%w: model, positive timeout and positive concurrency are required", aiapp.ErrInvalidConfiguration)
@@ -79,6 +79,16 @@ func New(config Config) (*Client, error) {
 		breaker:    providerBreaker,
 		latency:    latency,
 	}, nil
+}
+
+// parseBaseURL accepts only an absolute HTTP(S) URL without credentials, query
+// or fragment, so every request path is built from a trusted base.
+func parseBaseURL(raw string) (*url.URL, error) {
+	baseURL, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || baseURL == nil || !baseURL.IsAbs() || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
+		return nil, fmt.Errorf("%w: Ollama URL must be an absolute HTTP URL without credentials or query", aiapp.ErrInvalidConfiguration)
+	}
+	return baseURL, nil
 }
 
 // Describe requests a structured caption and object list from Ollama. Invalid
