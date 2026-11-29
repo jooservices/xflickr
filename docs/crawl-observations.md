@@ -13,7 +13,10 @@ facet. People and photos are upserted and observed in the same transaction as
 cursor advancement. The primary key `(user_id, flickr_account_id, record_kind,
 record_id)` makes repeated pages and crash reruns idempotent and preserves the
 first committed observation time. Duplicate records within a page produce one
-observation write. An error rolls back both catalog and observations. The engine's
+observation write. Each page records observations set-based: one
+`INSERT ... SELECT ... FROM unnest(ids) ON CONFLICT DO NOTHING` per record kind,
+split into chunks of at most 500 unique ids, in the page transaction
+(`Observer.ObserveMany`). An error rolls back both catalog and observations. The engine's
 existing locked-state/cursor check also rejects stale page commits.
 
 ## Observed record kinds

@@ -27,12 +27,60 @@ type execer interface {
 
 type observer struct{ db execer }
 
+// observationChunkMax bounds the ids sent in one set-based statement.
+const observationChunkMax = 500
+
+func validObservation(fact app.Observation) bool {
+	return fact.UserID > 0 && fact.FlickrAccountID > 0 && fact.RecordID != "" && (fact.RecordKind == "person" || fact.RecordKind == "photo")
+}
+
 func (o observer) Observe(ctx context.Context, fact app.Observation) error {
-	if ctx == nil || fact.UserID <= 0 || fact.FlickrAccountID <= 0 || fact.RecordID == "" || (fact.RecordKind != "person" && fact.RecordKind != "photo") {
+	if ctx == nil || !validObservation(fact) {
 		return errors.New("catalog: invalid observation")
 	}
 	_, err := o.db.Exec(ctx, `INSERT INTO observations (user_id, flickr_account_id, record_kind, record_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, fact.UserID, fact.FlickrAccountID, fact.RecordKind, fact.RecordID)
 	return err
+}
+
+type observationScope struct {
+	userID    int64
+	accountID int64
+	kind      string
+}
+
+// ObserveMany validates every fact first, then writes each user, account and
+// kind group with one unnest statement per chunk of unique ids.
+func (o observer) ObserveMany(ctx context.Context, facts []app.Observation) error {
+	if ctx == nil {
+		return errors.New("catalog: invalid observation")
+	}
+	scopes := make([]observationScope, 0, 2)
+	ids := map[observationScope][]string{}
+	seen := map[observationScope]map[string]bool{}
+	for _, fact := range facts {
+		if !validObservation(fact) {
+			return errors.New("catalog: invalid observation")
+		}
+		scope := observationScope{fact.UserID, fact.FlickrAccountID, fact.RecordKind}
+		if seen[scope] == nil {
+			seen[scope] = map[string]bool{}
+			scopes = append(scopes, scope)
+		}
+		if !seen[scope][fact.RecordID] {
+			seen[scope][fact.RecordID] = true
+			ids[scope] = append(ids[scope], fact.RecordID)
+		}
+	}
+	for _, scope := range scopes {
+		err := basepostgres.ForEachChunk(ids[scope], observationChunkMax, func(chunk []string) error {
+			_, err := o.db.Exec(ctx, `INSERT INTO observations (user_id, flickr_account_id, record_kind, record_id) SELECT $1, $2, $3, id FROM unnest($4::text[]) AS ids(id) ON CONFLICT DO NOTHING`, scope.userID, scope.accountID, scope.kind, chunk)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Writer performs user-scoped catalog upserts through the supplied database
@@ -76,15 +124,12 @@ func (w *Writer) EnsurePeople(ctx context.Context, people []domain.Person) error
 	if err := w.catalog.EnsurePeople(ctx, people); err != nil {
 		return err
 	}
-	seen := make(map[string]bool, len(people))
+	facts := make([]app.Observation, 0, len(people))
 	for _, person := range people {
-		if seen[person.NSID] {
-			continue
-		}
-		seen[person.NSID] = true
-		if err := w.observer.Observe(ctx, app.Observation{UserID: w.userID, FlickrAccountID: w.accountID, RecordKind: "person", RecordID: person.NSID}); err != nil {
-			return fmt.Errorf("catalog: observe person: %w", err)
-		}
+		facts = append(facts, app.Observation{UserID: w.userID, FlickrAccountID: w.accountID, RecordKind: "person", RecordID: person.NSID})
+	}
+	if err := w.observer.ObserveMany(ctx, facts); err != nil {
+		return fmt.Errorf("catalog: observe person: %w", err)
 	}
 	return nil
 }
@@ -106,15 +151,12 @@ func (w *Writer) UpsertPhotos(ctx context.Context, photos []domain.Photo) error 
 	if err := w.catalog.UpsertPhotos(ctx, photos); err != nil {
 		return err
 	}
-	seen := make(map[int64]bool, len(photos))
+	facts := make([]app.Observation, 0, len(photos))
 	for _, photo := range photos {
-		if seen[photo.ID] {
-			continue
-		}
-		seen[photo.ID] = true
-		if err := w.observer.Observe(ctx, app.Observation{UserID: w.userID, FlickrAccountID: w.accountID, RecordKind: "photo", RecordID: strconv.FormatInt(photo.ID, 10)}); err != nil {
-			return fmt.Errorf("catalog: observe photo: %w", err)
-		}
+		facts = append(facts, app.Observation{UserID: w.userID, FlickrAccountID: w.accountID, RecordKind: "photo", RecordID: strconv.FormatInt(photo.ID, 10)})
+	}
+	if err := w.observer.ObserveMany(ctx, facts); err != nil {
+		return fmt.Errorf("catalog: observe photo: %w", err)
 	}
 	return nil
 }

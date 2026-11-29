@@ -3,6 +3,7 @@ package observations
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -63,6 +64,11 @@ type observerStub struct {
 
 func (s *observerStub) Observe(_ context.Context, fact app.Observation) error {
 	s.facts = append(s.facts, fact)
+	return s.err
+}
+
+func (s *observerStub) ObserveMany(_ context.Context, facts []app.Observation) error {
+	s.facts = append(s.facts, facts...)
 	return s.err
 }
 
@@ -149,7 +155,7 @@ func TestWriterDeduplicatesWithinPage(t *testing.T) {
 	if err := writer.UpsertPhotos(context.Background(), []domain.Photo{{ID: 1}, {ID: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(observer.facts) != 2 {
+	if len(observer.facts) != 4 {
 		t.Fatalf("observations=%d", len(observer.facts))
 	}
 	if _, err := New(dbtxStub{}, 0, 2); err == nil {
@@ -160,5 +166,102 @@ func TestWriterDeduplicatesWithinPage(t *testing.T) {
 	}
 	if err := newWriter(1, 2, &catalogStub{}, &observerStub{err: errors.New("failed")}).UpsertPeople(context.Background(), []domain.Person{{NSID: "p"}}); err == nil {
 		t.Fatal("person observation failure ignored")
+	}
+}
+
+type recordingExec struct {
+	args [][]any
+	err  error
+}
+
+func (r *recordingExec) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
+	r.args = append(r.args, args)
+	return pgconn.NewCommandTag("INSERT 0 1"), r.err
+}
+
+func photoFacts(n int) []app.Observation {
+	facts := make([]app.Observation, 0, n)
+	for i := 1; i <= n; i++ {
+		facts = append(facts, app.Observation{UserID: 1, FlickrAccountID: 2, RecordKind: "photo", RecordID: strconv.Itoa(i)})
+	}
+	return facts
+}
+
+func TestObserveManyOneStatementPerKind(t *testing.T) {
+	exec := &recordingExec{}
+	facts := append(photoFacts(500), app.Observation{UserID: 1, FlickrAccountID: 2, RecordKind: "person", RecordID: "p"})
+	if err := (observer{db: exec}).ObserveMany(context.Background(), facts); err != nil || len(exec.args) != 2 {
+		t.Fatalf("ObserveMany() = %v, statements %d", err, len(exec.args))
+	}
+}
+
+func TestObserveManyChunksByFiveHundred(t *testing.T) {
+	exec := &recordingExec{}
+	if err := (observer{db: exec}).ObserveMany(context.Background(), photoFacts(1200)); err != nil {
+		t.Fatal(err)
+	}
+	sizes := []int{}
+	for _, args := range exec.args {
+		sizes = append(sizes, len(args[3].([]string)))
+	}
+	if len(sizes) != 3 || sizes[0] != 500 || sizes[1] != 500 || sizes[2] != 200 {
+		t.Fatalf("chunk sizes = %v", sizes)
+	}
+}
+
+func TestObserveManyRejectsInvalidBeforeSQL(t *testing.T) {
+	for _, bad := range []app.Observation{
+		{UserID: 1, FlickrAccountID: 2, RecordKind: "photo"},
+		{UserID: 1, FlickrAccountID: 2, RecordKind: "album", RecordID: "1"},
+	} {
+		exec := &recordingExec{}
+		facts := append(photoFacts(2), bad)
+		if err := (observer{db: exec}).ObserveMany(context.Background(), facts); err == nil || len(exec.args) != 0 {
+			t.Fatalf("invalid batch: err %v, statements %d", err, len(exec.args))
+		}
+	}
+	if err := (observer{db: &recordingExec{}}).ObserveMany(nil, photoFacts(1)); err == nil {
+		t.Fatal("missing context accepted")
+	}
+}
+
+func TestObserveManyEmptyAndDuplicates(t *testing.T) {
+	exec := &recordingExec{}
+	o := observer{db: exec}
+	if err := o.ObserveMany(context.Background(), nil); err != nil || len(exec.args) != 0 {
+		t.Fatalf("empty: %v %d", err, len(exec.args))
+	}
+	dup := append(photoFacts(1), photoFacts(1)...)
+	if err := o.ObserveMany(context.Background(), dup); err != nil || len(exec.args) != 1 || len(exec.args[0][3].([]string)) != 1 {
+		t.Fatalf("duplicates: %v %v", err, exec.args)
+	}
+}
+
+func TestObserveManyReturnsStatementError(t *testing.T) {
+	wantErr := errors.New("insert failed")
+	if err := (observer{db: &recordingExec{err: wantErr}}).ObserveMany(context.Background(), photoFacts(3)); !errors.Is(err, wantErr) {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestWriterPageStatementCount(t *testing.T) {
+	exec := &recordingExec{}
+	writer := newWriter(1, 2, &catalogStub{}, observer{db: exec})
+	photos := make([]domain.Photo, 500)
+	for i := range photos {
+		photos[i] = domain.Photo{ID: int64(i + 1)}
+	}
+	people := make([]domain.Person, 20)
+	for i := range people {
+		people[i] = domain.Person{NSID: "p" + strconv.Itoa(i)}
+	}
+	if err := writer.EnsurePeople(context.Background(), people); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.UpsertPhotos(context.Background(), photos); err != nil {
+		t.Fatal(err)
+	}
+	if len(exec.args) != 2 {
+		t.Fatalf("statements = %d", len(exec.args))
 	}
 }

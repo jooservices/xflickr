@@ -32,7 +32,7 @@ or scan data yet; measure it after rollout.
 | `favorites_pkey` | favorites | PK | n/a | upsert / delete by `(person_nsid, photo_id)` | keep (primary key) |
 | `favorites_page_idx` | favorites | ~150–240 MB × 16 | 0 | `favorites.go` page by `person_nsid, fave_date, photo_id`; JOOXF-345 `MAX(fave_date) WHERE person_nsid` | keep (needed by JOOXF-345 + catalog reads) |
 | `favorites_active_person_seen_idx` | favorites | partial | used by reconcile | periodic reconcile active rows by `person_nsid, seen_at` | keep |
-| `observations_pkey` | observations | ~2.1 GB of ~4.3 GB total | n/a | observation upserts / visibility joins by PK | keep (primary key) |
+| `observations_pkey` | observations | ~2.1 GB of ~4.3 GB total | n/a | observation upserts (one set-based `unnest` statement per kind and 500-id chunk, JOOXF-524) / visibility joins by PK | keep (primary key) |
 | `observations_p00_kind_record_idx` | `observations_p00` only | not measured | not measured | sharing visibility lookup by `(record_kind, record_id)`, returning `user_id, flickr_account_id` | keep (JOOXF-398 first slice) |
 | `observations_pNN_record_lookup_idx` × 15 | `observations_p01` through `observations_p15` | not measured | pending deployment | `sharing/app/filter.go` direct and public photo visibility lookups | keep (JOOXF-171) |
 | `album_photos_pkey` | album_photos | PK | n/a | membership by `(album_id, photo_id)` | keep (primary key) |
