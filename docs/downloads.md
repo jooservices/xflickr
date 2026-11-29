@@ -29,6 +29,26 @@ photo ID, and exclude tombstones before applying the limit. The partial
 selection. Migration `20261112030000_photos_owner_download_id_idx.sql` builds
 the partition indexes concurrently.
 
+The media role registers a `media.fetch` handler on the `media` queue with a
+30-minute lease. For one `{download_id, photo_id}` it reads the `Original` size
+URL from the sizes that admitted the photo: the shared sizes of a public photo
+with confirmed, current sizes, otherwise the sizes confirmed through the
+requesting user's own Flickr account. It streams the file into the blob store
+through the CDN fetcher (which makes three attempts itself), records an `assets`
+row with the SHA-256, byte count and an expiry of `BLOB_MAX_TTL`, and settles the
+item `ready`.
+
+A photo with no original size fails with `original_unavailable`, and a file the
+CDN could not deliver after all attempts fails with `fetch_failed`; both show in
+`manifest.csv`. Storage and database errors are returned so the queue retries the
+job; on its last attempt the item is settled `fetch_failed` so the download is
+never left waiting. A cancelled context is only returned. Settling the last item
+queues `media.pack`.
+
+Two downloads of the same photo share one blob, because the blob key follows the
+CDN URL. When a download packs, it deletes only the originals that no other
+pending download still needs; the asset expiry cleaner removes the rest later.
+
 Once every item is ready or failed, a `media.pack` job streams ready originals
 into ZIP parts using the stored method. Each part is capped at 2 GiB and stored
 in the configured blob store. The final part contains `manifest.csv`, with a

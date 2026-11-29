@@ -73,11 +73,13 @@ func (s *packBlobStore) Usage(context.Context) (int64, error) { return 0, nil }
 func (s *packBlobStore) Full(context.Context) (bool, error)   { return false, nil }
 
 type packRepo struct {
-	items  []PackItem
-	ttl    time.Duration
-	status string
-	parts  []ZIPPart
-	err    error
+	items    []PackItem
+	ttl      time.Duration
+	status   string
+	parts    []ZIPPart
+	err      error
+	inUse    []string
+	inUseErr error
 }
 
 func (r *packRepo) PackItems(context.Context, int64) ([]PackItem, time.Duration, error) {
@@ -95,6 +97,10 @@ func (r *packRepo) PackedOriginals(context.Context, int64) ([]string, bool, erro
 		return keys, true, nil
 	}
 	return nil, false, nil
+}
+
+func (r *packRepo) OriginalsInUse(context.Context, int64, []string) ([]string, error) {
+	return r.inUse, r.inUseErr
 }
 
 func (r *packRepo) PackedParts(context.Context, int64) ([]ZIPPart, error) {
@@ -318,4 +324,31 @@ func (s *statFailPackBlobStore) Stat(ctx context.Context, key string) (BlobInfo,
 		return BlobInfo{}, errors.New("stat failed")
 	}
 	return s.packBlobStore.Stat(ctx, key)
+}
+
+func TestPackerKeepsOriginalsThatAnotherPendingDownloadStillNeeds(t *testing.T) {
+	ctx := context.Background()
+	blobs := &packBlobStore{objects: map[string][]byte{"originals/shared": []byte("shared"), "originals/own": []byte("own")}}
+	repo := &packRepo{ttl: time.Hour, inUse: []string{"originals/shared"}, items: []PackItem{
+		{PhotoID: 1, Name: "shared.jpg", BlobKey: "originals/shared", Size: 6},
+		{PhotoID: 2, Name: "own.jpg", BlobKey: "originals/own", Size: 3},
+	}}
+	if err := (Packer{Blobs: blobs, Repo: repo, Limit: 3000}).Pack(ctx, 42); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blobs.Stat(ctx, "originals/shared"); err != nil {
+		t.Errorf("shared original was deleted under another download: %v", err)
+	}
+	if _, err := blobs.Stat(ctx, "originals/own"); err == nil {
+		t.Error("original used only by this download was kept")
+	}
+}
+
+func TestPackerReportsAFailedSharedOriginalCheck(t *testing.T) {
+	blobs := &packBlobStore{objects: map[string][]byte{"originals/own": []byte("own")}}
+	repo := &packRepo{ttl: time.Hour, inUseErr: errors.New("database down"), items: []PackItem{{PhotoID: 2, Name: "own.jpg", BlobKey: "originals/own", Size: 3}}}
+	err := (Packer{Blobs: blobs, Repo: repo, Limit: 3000}).Pack(context.Background(), 42)
+	if err == nil || !strings.Contains(err.Error(), "check shared originals") {
+		t.Fatalf("Pack() error = %v, want a shared originals check error", err)
+	}
 }

@@ -593,3 +593,52 @@ func TestCreateDownloadTransactionAndQueueSelection(t *testing.T) {
 		}
 	})
 }
+
+func TestOriginalsInUseListsKeysOfOtherPendingDownloads(t *testing.T) {
+	ctx := context.Background()
+	t.Run("returns the shared keys", func(t *testing.T) {
+		var args []any
+		pool := mediaPoolStub{query: func(_ context.Context, _ string, a ...any) (pgx.Rows, error) {
+			args = a
+			return mediaTestRows([]any{"originals/a"}), nil
+		}}
+		got, err := (Downloads{Pool: pool}).OriginalsInUse(ctx, 5, []string{"originals/a", "originals/b"})
+		if err != nil || !reflect.DeepEqual(got, []string{"originals/a"}) {
+			t.Fatalf("got %v, %v", got, err)
+		}
+		if len(args) != 2 || args[0] != int64(5) {
+			t.Fatalf("query args = %v", args)
+		}
+	})
+	t.Run("no keys needs no query", func(t *testing.T) {
+		got, err := (Downloads{Pool: mediaPoolStub{}}).OriginalsInUse(ctx, 5, nil)
+		if err != nil || got != nil {
+			t.Fatalf("got %v, %v", got, err)
+		}
+	})
+	t.Run("rejects unusable arguments", func(t *testing.T) {
+		if _, err := (Downloads{}).OriginalsInUse(ctx, 5, []string{"a"}); err == nil {
+			t.Error("accepted a nil pool")
+		}
+		if _, err := (Downloads{Pool: mediaPoolStub{}}).OriginalsInUse(ctx, 0, []string{"a"}); err == nil {
+			t.Error("accepted an invalid download id")
+		}
+	})
+	for _, tc := range []struct {
+		name     string
+		queryErr error
+		rows     *mediaRowsStub
+		want     string
+	}{
+		{name: "query", queryErr: errors.New("query"), want: "load shared originals"},
+		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{true}}}, want: "scan shared original"},
+		{name: "iteration", rows: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "read shared originals"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := mediaPoolStub{query: func(context.Context, string, ...any) (pgx.Rows, error) { return tc.rows, tc.queryErr }}
+			if _, err := (Downloads{Pool: pool}).OriginalsInUse(ctx, 5, []string{"a"}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
