@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useNavigate } from 'react-router';
 import { useSession } from '../../entities';
 import { SESSION_QUERY_KEY } from '../../entities/session/SessionProvider';
-import { clearSessionScopedStorage, useI18n } from '../../shared';
+import { clearSessionScopedStorage, useFocusTrap, useI18n } from '../../shared';
 import type { Locale } from '../../shared';
 import { csrfFetchOptions, signalSessionExpired } from '../../features/auth/api';
 import {
@@ -19,6 +19,9 @@ import type { RESTEnvelopeMeta } from '../../shared/api/gen/models/rESTEnvelopeM
 import type { RESTPagination } from '../../shared/api/gen/models/rESTPagination';
 import type { SessionSummary } from '../../shared/api/gen/models/sessionSummary';
 import styles from './ProfilePage.module.css';
+
+const CONFIRM_FOCUSABLE =
+  'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]';
 
 function nextSessionsCursor(meta: RESTEnvelopeMeta): string | undefined {
   const pagination = meta.pagination as RESTPagination | undefined;
@@ -59,6 +62,7 @@ export function ProfilePage() {
   >(null);
   const confirmationTrigger = useRef<HTMLElement | null>(null);
   const sessionsHeading = useRef<HTMLHeadingElement>(null);
+  const confirmDialogRef = useRef<HTMLElement>(null);
   const title = t('profile.title');
 
   useEffect(() => {
@@ -284,6 +288,16 @@ export function ProfilePage() {
     void navigate('/login', { replace: true });
   }
 
+  useFocusTrap(confirmDialogRef, {
+    active: confirmAction !== null,
+    onClose: () => setConfirmAction(null),
+    selector: CONFIRM_FOCUSABLE,
+    preventEscapeDefault: true,
+    restoreOnFrame: true,
+    getOpener: () => confirmationTrigger.current,
+    fallbackFocus: () => sessionsHeading.current,
+  });
+
   async function confirmDialog() {
     const action = confirmAction;
     setConfirmAction(null);
@@ -293,28 +307,6 @@ export function ProfilePage() {
       if (confirmationTrigger.current?.isConnected) confirmationTrigger.current.focus();
       else sessionsHeading.current?.focus();
     });
-  }
-
-  function onDialogKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      setConfirmAction(null);
-      requestAnimationFrame(() => confirmationTrigger.current?.focus());
-      return;
-    }
-    if (event.key !== 'Tab') return;
-    const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]',
-    );
-    const first = controls.item(0);
-    const last = controls.item(controls.length - 1);
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first?.focus();
-    }
   }
 
   return (
@@ -591,7 +583,7 @@ export function ProfilePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="profile-confirm-title"
-            onKeyDown={onDialogKeyDown}
+            ref={confirmDialogRef}
             data-testid="profile-confirm-dialog"
           >
             <h2 id="profile-confirm-title">
@@ -613,10 +605,7 @@ export function ProfilePage() {
                 className={styles.secondary}
                 type="button"
                 autoFocus
-                onClick={() => {
-                  setConfirmAction(null);
-                  requestAnimationFrame(() => confirmationTrigger.current?.focus());
-                }}
+                onClick={() => setConfirmAction(null)}
                 data-testid="profile-confirm-cancel"
               >
                 {t('profile.confirm.cancel')}
