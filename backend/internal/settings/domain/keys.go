@@ -31,6 +31,8 @@ const (
 	PhotoContextsEnabled      Key = "photo_contexts_enabled"
 	PhotoCommentsEnabled      Key = "photo_comments_enabled"
 	PhotoFavoritesEnabled     Key = "photo_favorites_enabled"
+	PhotoFacetMaxPages        Key = "photo_facet_max_pages"
+	PhotoFacetPageSize        Key = "photo_facet_page_size"
 	RegistrationOpen          Key = "registration_open"
 	PerKeyReadyCap            Key = "per_key_ready_cap"
 	NodeReadyCap              Key = "node_ready_cap"
@@ -52,6 +54,16 @@ const (
 	MetricsRetentionDays      Key = "metrics.retention_days"
 	QueueCompletedRetention   Key = "queue.completed_retention"
 	QueueDiscardedRetention   Key = "queue.discarded_retention"
+)
+
+// Paging bounds of the optional photo facets that list pages. Flickr documents
+// 50 as the largest page of flickr.photos.getFavorites, so no administrator
+// value may exceed it.
+const (
+	DefaultPhotoFacetMaxPages = 200
+	MaxPhotoFacetMaxPages     = 10000
+	DefaultPhotoFacetPageSize = 50
+	MaxPhotoFacetPageSize     = 50
 )
 
 // JSONSchema describes the JSON value allowed for a setting. The schema
@@ -93,6 +105,8 @@ var schemas = map[Key]JSONSchema{
 	PhotoContextsEnabled:      {Type: "boolean"},
 	PhotoCommentsEnabled:      {Type: "boolean"},
 	PhotoFavoritesEnabled:     {Type: "boolean"},
+	PhotoFacetMaxPages:        {Type: "integer", Minimum: minOne, Maximum: floatPointer(MaxPhotoFacetMaxPages)},
+	PhotoFacetPageSize:        {Type: "integer", Minimum: minOne, Maximum: floatPointer(MaxPhotoFacetPageSize)},
 	RegistrationOpen:          {Type: "boolean"},
 	PerKeyReadyCap:            {Type: "integer", Minimum: minZero},
 	NodeReadyCap:              {Type: "integer", Minimum: minZero},
@@ -147,6 +161,8 @@ func Keys() []Key {
 		PhotoContextsEnabled,
 		PhotoCommentsEnabled,
 		PhotoFavoritesEnabled,
+		PhotoFacetMaxPages,
+		PhotoFacetPageSize,
 		RegistrationOpen,
 		PerKeyReadyCap,
 		NodeReadyCap,

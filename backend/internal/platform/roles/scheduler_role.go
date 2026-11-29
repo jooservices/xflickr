@@ -120,9 +120,14 @@ func registerPhotoSizes(queueAdapter *queue.River, pool *pgxpool.Pool, redisClie
 	}, queue.Options{Queue: scheduleriver.PhotoQueue}); err != nil {
 		return err
 	}
+	settingsRepository, err := settingspostgres.New(pool)
+	if err != nil {
+		return err
+	}
 	facetHandler := crawlapp.PhotoFacets{
 		States: crawlpostgres.EntityStates{DB: pool},
 		Store:  catalogRepository,
+		Limits: photoFacetSettings{settings: settingsapp.New(settingsRepository)},
 		Flickr: photoFacetClient{
 			Pool: pool, Client: client,
 			NodeID: nodeID(cfg),

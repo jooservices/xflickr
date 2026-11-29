@@ -32,10 +32,24 @@ Dedicated tables store the result shapes:
 - `photo_comments` stores comments and author/date metadata.
 - `photo_favorites` stores favorite users and dates.
 - `photo_facet_status` records the completed Flickr photo version per facet.
+- `photo_facet_progress` keeps the fetched pages of an unfinished comments or favorites read.
 
-Comments and favorites request 50 records per page. Each page uses a separate
-quota permit, and the worker stops after 200 pages to bound an unexpectedly
-large response. Flickr not-found and permission errors are restricted for the
+Before any Flickr call the worker skips a facet that `photo_facet_status`
+already records for the photo's current `last_update` (or a newer one), so a
+job queued before another worker finished the same version costs nothing.
+
+Comments and favorites are read page by page. Each page uses a separate quota
+permit. Two administrator settings bound the reads: `photo_facet_page_size`
+(default 50, at most 50, the documented maximum of `flickr.photos.getFavorites`)
+and `photo_facet_max_pages` (default 200, at most 10000), which stops an
+unexpectedly large response. When a page fails (quota wait, transport error,
+store error) or the page limit is reached, the worker saves the items fetched so
+far and the next page in `photo_facet_progress`. The retry or the snoozed job
+resumes at that page instead of requesting earlier pages again. Progress is used
+only when the photo version and page size are the same as when it was saved;
+otherwise the read starts over. An item that moved between pages while the job
+was waiting is kept once. Completing the facet removes its progress in the same
+transaction that stores the data and status. Flickr not-found and permission errors are restricted for the
 current caller and photo version; they preserve existing data and do not
 complete the facet globally; other API or storage errors are
 retryable. A version or visibility change reopens restricted facets.

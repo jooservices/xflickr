@@ -480,6 +480,7 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 	healthIntervalMin, healthIntervalMax := 10.0, 3600.0
 	healthTimeoutMin, healthTimeoutMax := 1.0, 60.0
 	retentionMin, retentionMax := 7.0, 365.0
+	facetMaxPagesMax, facetPageSizeMax := 10000.0, 50.0
 	completedMin, completedMax, discardedMin, discardedMax := 60.0, 604800.0, 3600.0, 2592000.0
 	contactsMin, contactsMax := 3600.0, 2592000.0
 	want := map[string]struct {
@@ -509,6 +510,8 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 		"photo_contexts_enabled":                  {value: "true"},
 		"photo_comments_enabled":                  {value: "false"},
 		"photo_favorites_enabled":                 {value: "false"},
+		"photo_facet_max_pages":                   {value: "200", min: &minimum, max: &facetMaxPagesMax},
+		"photo_facet_page_size":                   {value: "50", min: &minimum, max: &facetPageSizeMax},
 		"registration_open":                       {value: "false"},
 		"per_key_ready_cap":                       {value: "100", min: &zero},
 		"node_ready_cap":                          {value: "500", min: &zero},
@@ -536,7 +539,7 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 	}
 	for key, expected := range want {
 		item, ok := got[key]
-		wantOverridable := key != "photo_lane_floor_share" && key != "usable_hourly_quota" && key != "restricted_recheck_interval" && key != "registration_open" && key != "photo_info_enabled" && key != "photo_exif_enabled" && key != "photo_contexts_enabled" && key != "photo_comments_enabled" && key != "photo_favorites_enabled" && key != "per_key_ready_cap" && key != "node_ready_cap" && key != "media_ready_cap" && key != "ai_ready_cap" && key != "sync_ready_cap" && key != "lease_timeout" && key != "metrics.retention_days" && key != "queue.completed_retention" && key != "queue.discarded_retention" && key != "queue.reclaim_batch_size" && !strings.HasPrefix(key, "ops.") && !strings.HasPrefix(key, "score_") && !strings.HasPrefix(key, "maintenance.")
+		wantOverridable := key != "photo_lane_floor_share" && key != "usable_hourly_quota" && key != "restricted_recheck_interval" && key != "registration_open" && key != "photo_info_enabled" && key != "photo_exif_enabled" && key != "photo_contexts_enabled" && key != "photo_comments_enabled" && key != "photo_favorites_enabled" && !strings.HasPrefix(key, "photo_facet_") && key != "per_key_ready_cap" && key != "node_ready_cap" && key != "media_ready_cap" && key != "ai_ready_cap" && key != "sync_ready_cap" && key != "lease_timeout" && key != "metrics.retention_days" && key != "queue.completed_retention" && key != "queue.discarded_retention" && key != "queue.reclaim_batch_size" && !strings.HasPrefix(key, "ops.") && !strings.HasPrefix(key, "score_") && !strings.HasPrefix(key, "maintenance.")
 		if !ok || item.overridable != wantOverridable || !jsonEqual(item.value, expected.value) || !floatPtrEqual(item.minimum, expected.min) || !floatPtrEqual(item.maximum, expected.max) {
 			t.Fatalf("seed %s = value %s overridable %v min %v max %v", key, item.value, item.overridable, item.minimum, item.maximum)
 		}
@@ -568,6 +571,8 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 		PhotoInfoEnabled:          true,
 		PhotoExifEnabled:          true,
 		PhotoContextsEnabled:      true,
+		PhotoFacetMaxPages:        200,
+		PhotoFacetPageSize:        50,
 		PerKeyReadyCap:            100,
 		NodeReadyCap:              500,
 		MediaReadyCap:             100,

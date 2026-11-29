@@ -34,6 +34,8 @@ type Effective struct {
 	PhotoContextsEnabled      bool
 	PhotoCommentsEnabled      bool
 	PhotoFavoritesEnabled     bool
+	PhotoFacetMaxPages        int
+	PhotoFacetPageSize        int
 	PerKeyReadyCap            int
 	NodeReadyCap              int
 	MediaReadyCap             int

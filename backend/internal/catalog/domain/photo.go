@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -73,6 +74,26 @@ type PhotoFacetUpdate struct {
 	Data           []byte
 	PhotoUpdatedAt time.Time
 	FetchedAt      time.Time
+}
+
+// PhotoFacetProgress is the saved partial result of a paged optional facet:
+// the items already fetched and the next page to request, valid only for the
+// photo version and page size they were fetched with.
+type PhotoFacetProgress struct {
+	PhotoID        int64
+	Facet          string
+	PhotoUpdatedAt time.Time
+	PageSize       int
+	NextPage       int
+	Data           []byte
+	SavedAt        time.Time
+}
+
+// Valid reports whether the progress can be stored: it names a photo, a facet
+// and a photo version, resumes after the first page and carries a JSON document.
+func (p PhotoFacetProgress) Valid() bool {
+	return p.PhotoID > 0 && p.Facet != "" && !p.PhotoUpdatedAt.IsZero() && p.PageSize > 0 && p.NextPage > 1 &&
+		!p.SavedAt.IsZero() && json.Valid(p.Data)
 }
 
 // Validate checks fields whose values are constrained by the catalog schema.

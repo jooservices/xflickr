@@ -54,6 +54,8 @@ var effectiveFields = []effectiveField{
 	flag(PhotoContextsEnabled, func(e *Effective) *bool { return &e.PhotoContextsEnabled }),
 	flag(PhotoCommentsEnabled, func(e *Effective) *bool { return &e.PhotoCommentsEnabled }),
 	flag(PhotoFavoritesEnabled, func(e *Effective) *bool { return &e.PhotoFavoritesEnabled }),
+	decoded(PhotoFacetMaxPages, integer, func(e *Effective) *int { return &e.PhotoFacetMaxPages }),
+	decoded(PhotoFacetPageSize, integer, func(e *Effective) *int { return &e.PhotoFacetPageSize }),
 	decoded(PerKeyReadyCap, integer, func(e *Effective) *int { return &e.PerKeyReadyCap }),
 	decoded(NodeReadyCap, integer, func(e *Effective) *int { return &e.NodeReadyCap }),
 	decoded(MediaReadyCap, integer, func(e *Effective) *int { return &e.MediaReadyCap }),
