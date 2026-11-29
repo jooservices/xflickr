@@ -51,3 +51,54 @@ func TestOriginalSourceRejectsInvalidArguments(t *testing.T) {
 type unusedPool struct{}
 
 func (unusedPool) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
+
+// scriptedPool answers every lookup with one prepared row result.
+type scriptedPool struct {
+	sizes []byte
+	err   error
+	query string
+}
+
+func (p *scriptedPool) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+	p.query = query
+	return scriptedRow{sizes: p.sizes, err: p.err}
+}
+
+type scriptedRow struct {
+	sizes []byte
+	err   error
+}
+
+func (r scriptedRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	*dest[0].(*[]byte) = r.sizes
+	return nil
+}
+
+func TestOriginalSourceReadsTheStoredSizes(t *testing.T) {
+	pool := &scriptedPool{sizes: []byte(`[{"label":"Original","source":"https://cdn.example/o.jpg"}]`)}
+	got, err := (OriginalSource{Pool: pool}).OriginalURL(t.Context(), 42)
+	if err != nil || got != "https://cdn.example/o.jpg" {
+		t.Fatalf("OriginalURL() = %q, %v", got, err)
+	}
+	if pool.query == "" {
+		t.Fatal("the sizes were not read from the database")
+	}
+}
+
+func TestOriginalSourceMapsAMissingPhotoToNoOriginalSize(t *testing.T) {
+	_, err := (OriginalSource{Pool: &scriptedPool{err: pgx.ErrNoRows}}).OriginalURL(t.Context(), 42)
+	if !errors.Is(err, app.ErrNoOriginalSize) {
+		t.Fatalf("error = %v, want ErrNoOriginalSize", err)
+	}
+}
+
+func TestOriginalSourceReturnsDatabaseErrorsForRetry(t *testing.T) {
+	boom := errors.New("connection reset")
+	_, err := (OriginalSource{Pool: &scriptedPool{err: boom}}).OriginalURL(t.Context(), 42)
+	if !errors.Is(err, boom) || errors.Is(err, app.ErrNoOriginalSize) {
+		t.Fatalf("error = %v, want the database error and not ErrNoOriginalSize", err)
+	}
+}

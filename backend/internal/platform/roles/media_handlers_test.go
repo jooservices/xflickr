@@ -1,6 +1,7 @@
 package roles
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -51,5 +52,23 @@ func TestRegisterMediaHandlersReportsRegistrationFailures(t *testing.T) {
 		if err := registerMediaHandlers(&recordingRegistry{failOn: kind}, mediaapp.Packer{}, mediaapp.ItemFetcher{}); err == nil {
 			t.Errorf("registration failure of %s was swallowed", kind)
 		}
+	}
+}
+
+type failingSource struct{ err error }
+
+func (s failingSource) OriginalURL(context.Context, int64) (string, error) { return "", s.err }
+
+func TestRegisteredMediaHandlersRunTheirJobs(t *testing.T) {
+	boom := errors.New("lookup failed")
+	registry := &recordingRegistry{}
+	if err := registerMediaHandlers(registry, mediaapp.Packer{}, mediaapp.ItemFetcher{Source: failingSource{err: boom}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.handlers["media.fetch"](t.Context(), queue.Job{Kind: "media.fetch", Args: []byte(`{"download_id":7,"photo_id":42}`)}); !errors.Is(err, boom) {
+		t.Errorf("media.fetch error = %v, want the fetcher's error so the queue retries", err)
+	}
+	if err := registry.handlers["media.pack"](t.Context(), queue.Job{Kind: "media.pack", Args: []byte(`{"download_id":7}`)}); err == nil {
+		t.Error("media.pack ran with an unconfigured packer")
 	}
 }
