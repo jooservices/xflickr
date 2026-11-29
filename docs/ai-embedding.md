@@ -18,5 +18,12 @@ concurrency semaphore, and circuit breaker. Caller cancellation does not count
 as a provider failure. Adapter tests use a local fake HTTP server and do not
 contact Ollama.
 
+Every Ollama HTTP request, for captions and embeddings alike, records its
+duration in seconds in the OpenTelemetry histogram `xflickr.ai.request.duration`
+with the attributes `endpoint` (`api/embed`, `api/chat` or `api/show`) and
+`outcome` (`ok` or `error`). The histogram reaches OpenObserve through the
+platform OTLP metric exporter, so latency can be charted or alerted per
+endpoint.
+
 This slice defines the port and provider adapter only. It does not add automatic
 batch splitting, model settings, role wiring, workers, or UI integration.
