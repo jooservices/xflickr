@@ -33,7 +33,7 @@ func TestRegisterMediaHandlersCoversFetchAndPack(t *testing.T) {
 		t.Fatalf("registerMediaHandlers() error = %v", err)
 	}
 	fetch, ok := registry.options["media.fetch"]
-	if !ok || fetch.Queue != "media" || fetch.MaxAttempts != mediaapp.FetchMaxAttempts {
+	if !ok || fetch.Queue != "media" || fetch.MaxAttempts != mediaapp.FetchMaxAttempts || fetch.LeaseTimeout != 30*time.Minute {
 		t.Fatalf("media.fetch options = %+v (registered %t)", fetch, ok)
 	}
 	pack, ok := registry.options["media.pack"]
@@ -57,7 +57,7 @@ func TestRegisterMediaHandlersReportsRegistrationFailures(t *testing.T) {
 
 type failingSource struct{ err error }
 
-func (s failingSource) OriginalURL(context.Context, int64) (string, error) { return "", s.err }
+func (s failingSource) OriginalURL(context.Context, int64, int64) (string, error) { return "", s.err }
 
 func TestRegisteredMediaHandlersRunTheirJobs(t *testing.T) {
 	boom := errors.New("lookup failed")

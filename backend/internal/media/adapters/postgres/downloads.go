@@ -108,6 +108,35 @@ func (r Downloads) PackedOriginals(ctx context.Context, downloadID int64) ([]str
 	return originals, true, nil
 }
 
+// OriginalsInUse returns those of keys that an item of another pending
+// download references through its asset. Two downloads of the same photo share
+// one blob, so the first one to pack must leave it for the second.
+func (r Downloads) OriginalsInUse(ctx context.Context, downloadID int64, keys []string) ([]string, error) {
+	if r.Pool == nil || ctx == nil || downloadID <= 0 {
+		return nil, errors.New("media: pack database, context, and download id are required")
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	rows, err := r.Pool.Query(ctx, `SELECT DISTINCT a.blob_key FROM assets a JOIN download_items di ON di.asset_id=a.id JOIN downloads d ON d.id=di.download_id WHERE a.blob_key=ANY($2::text[]) AND d.id<>$1 AND d.status='pending' AND di.state='ready'`, downloadID, keys)
+	if err != nil {
+		return nil, fmt.Errorf("media: load shared originals: %w", err)
+	}
+	defer rows.Close()
+	var inUse []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("media: scan shared original: %w", err)
+		}
+		inUse = append(inUse, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("media: read shared originals: %w", err)
+	}
+	return inUse, nil
+}
+
 // SettleItem records the final result from a download worker and enqueues the
 // packer in the same transaction when this was the last unsettled item.
 //

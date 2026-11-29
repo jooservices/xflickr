@@ -55,11 +55,20 @@ func TestAlbumOfFiftyPhotosDownloadsEndToEndAgainstFakeFlickr(t *testing.T) {
 	cdnServer := httptest.NewServer(fakeflickr.NewServer(fakeflickr.Dataset{Photos: fakePhotos}, nil))
 	defer cdnServer.Close()
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM downloads WHERE user_id=$1`, userID)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM photos WHERE id=ANY($1::bigint[])`, photoIDs)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM albums WHERE id=$1`, albumID)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM people WHERE nsid=$1`, owner)
+		for _, step := range []struct {
+			query string
+			arg   any
+		}{
+			{`DELETE FROM downloads WHERE user_id=$1`, userID},
+			{`DELETE FROM users WHERE id=$1`, userID},
+			{`DELETE FROM photos WHERE id=ANY($1::bigint[])`, photoIDs},
+			{`DELETE FROM albums WHERE id=$1`, albumID},
+			{`DELETE FROM people WHERE nsid=$1`, owner},
+		} {
+			if _, err := pool.Exec(context.Background(), step.query, step.arg); err != nil {
+				t.Errorf("cleanup %q: %v", step.query, err)
+			}
+		}
 	})
 	seedAlbum(ctx, t, pool, albumSeed{userID: userID, keyID: keyID, accountID: accountID, owner: owner, albumID: albumID, photoIDs: photoIDs, cdn: cdnServer.URL})
 
@@ -98,7 +107,7 @@ func TestAlbumOfFiftyPhotosDownloadsEndToEndAgainstFakeFlickr(t *testing.T) {
 		if err != nil {
 			t.Fatalf("job %d: %v", i, err)
 		}
-		if err := fetcher.Run(ctx, args); err != nil {
+		if err := fetcher.Run(ctx, args, false); err != nil {
 			t.Fatalf("fetch photo %d: %v", args.PhotoID, err)
 		}
 		if packs := countJobs(packQueue.jobs, "media.pack"); (i < len(fetchQueue.jobs)-1 && packs != 0) || (i == len(fetchQueue.jobs)-1 && packs != 1) {
@@ -191,7 +200,9 @@ func readZIPParts(ctx context.Context, t *testing.T, pool *pgxpool.Pool, blobs a
 			t.Fatal(err)
 		}
 		data, err := io.ReadAll(blob)
-		_ = blob.Close()
+		if closeErr := blob.Close(); closeErr != nil {
+			t.Errorf("close ZIP part %s: %v", key, closeErr)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,8 +230,10 @@ func manifestPhotoRows(t *testing.T, entry *zip.File) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
 	records, err := csv.NewReader(reader).ReadAll()
+	if closeErr := reader.Close(); closeErr != nil {
+		t.Errorf("close manifest.csv: %v", closeErr)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

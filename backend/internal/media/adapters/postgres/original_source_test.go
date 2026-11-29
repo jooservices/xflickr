@@ -39,11 +39,14 @@ func TestOriginalFromSizesRejectsInvalidJSON(t *testing.T) {
 }
 
 func TestOriginalSourceRejectsInvalidArguments(t *testing.T) {
-	if _, err := (OriginalSource{}).OriginalURL(t.Context(), 1); err == nil {
+	if _, err := (OriginalSource{}).OriginalURL(t.Context(), 1, 1); err == nil {
 		t.Fatal("OriginalURL accepted a nil pool")
 	}
-	if _, err := (OriginalSource{Pool: unusedPool{}}).OriginalURL(t.Context(), 0); err == nil {
+	if _, err := (OriginalSource{Pool: unusedPool{}}).OriginalURL(t.Context(), 1, 0); err == nil {
 		t.Fatal("OriginalURL accepted an invalid photo id")
+	}
+	if _, err := (OriginalSource{Pool: unusedPool{}}).OriginalURL(t.Context(), 0, 1); err == nil {
+		t.Fatal("OriginalURL accepted an invalid download id")
 	}
 }
 
@@ -79,7 +82,7 @@ func (r scriptedRow) Scan(dest ...any) error {
 
 func TestOriginalSourceReadsTheStoredSizes(t *testing.T) {
 	pool := &scriptedPool{sizes: []byte(`[{"label":"Original","source":"https://cdn.example/o.jpg"}]`)}
-	got, err := (OriginalSource{Pool: pool}).OriginalURL(t.Context(), 42)
+	got, err := (OriginalSource{Pool: pool}).OriginalURL(t.Context(), 7, 42)
 	if err != nil || got != "https://cdn.example/o.jpg" {
 		t.Fatalf("OriginalURL() = %q, %v", got, err)
 	}
@@ -89,7 +92,7 @@ func TestOriginalSourceReadsTheStoredSizes(t *testing.T) {
 }
 
 func TestOriginalSourceMapsAMissingPhotoToNoOriginalSize(t *testing.T) {
-	_, err := (OriginalSource{Pool: &scriptedPool{err: pgx.ErrNoRows}}).OriginalURL(t.Context(), 42)
+	_, err := (OriginalSource{Pool: &scriptedPool{err: pgx.ErrNoRows}}).OriginalURL(t.Context(), 7, 42)
 	if !errors.Is(err, app.ErrNoOriginalSize) {
 		t.Fatalf("error = %v, want ErrNoOriginalSize", err)
 	}
@@ -97,7 +100,7 @@ func TestOriginalSourceMapsAMissingPhotoToNoOriginalSize(t *testing.T) {
 
 func TestOriginalSourceReturnsDatabaseErrorsForRetry(t *testing.T) {
 	boom := errors.New("connection reset")
-	_, err := (OriginalSource{Pool: &scriptedPool{err: boom}}).OriginalURL(t.Context(), 42)
+	_, err := (OriginalSource{Pool: &scriptedPool{err: boom}}).OriginalURL(t.Context(), 7, 42)
 	if !errors.Is(err, boom) || errors.Is(err, app.ErrNoOriginalSize) {
 		t.Fatalf("error = %v, want the database error and not ErrNoOriginalSize", err)
 	}

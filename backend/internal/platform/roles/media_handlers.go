@@ -8,6 +8,10 @@ import (
 	"github.com/jooservices/xflickr/internal/platform/queue"
 )
 
+// fetchLeaseTimeout bounds one media.fetch attempt. River cancels the job after
+// this time, so it must cover the slowest original the CDN delivers.
+const fetchLeaseTimeout = 30 * time.Minute
+
 // handlerRegistry is the part of the queue adapter that registers job handlers.
 type handlerRegistry interface {
 	RegisterWithOptions(kind string, handler queue.Handler, options queue.Options) error
@@ -21,8 +25,8 @@ func registerMediaHandlers(registry handlerRegistry, packer mediaapp.Packer, fet
 		if err != nil {
 			return err
 		}
-		return fetcher.Run(ctx, args)
-	}, queue.Options{Queue: "media", MaxAttempts: mediaapp.FetchMaxAttempts}); err != nil {
+		return fetcher.Run(ctx, args, job.Attempt >= mediaapp.FetchMaxAttempts)
+	}, queue.Options{Queue: "media", MaxAttempts: mediaapp.FetchMaxAttempts, LeaseTimeout: fetchLeaseTimeout}); err != nil {
 		return err
 	}
 	return registry.RegisterWithOptions("media.pack", func(ctx context.Context, job queue.Job) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ type stubSource struct {
 	err error
 }
 
-func (s stubSource) OriginalURL(context.Context, int64) (string, error) { return s.url, s.err }
+func (s stubSource) OriginalURL(context.Context, int64, int64) (string, error) { return s.url, s.err }
 
 type stubFetcher struct {
 	key, checksum string
@@ -70,7 +71,7 @@ func TestItemFetcherStoresOriginalRecordsAssetAndSettlesReady(t *testing.T) {
 	fetcher := &stubFetcher{key: "originals/abc", checksum: checksum, size: 1234}
 	assets, settler := &stubAssets{}, &stubSettler{}
 
-	err := newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, fetcher, assets, settler).Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42})
+	err := newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, fetcher, assets, settler).Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42}, false)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -93,7 +94,7 @@ func TestItemFetcherStoresOriginalRecordsAssetAndSettlesReady(t *testing.T) {
 func TestItemFetcherFailsTheItemWhenThereIsNoOriginalSize(t *testing.T) {
 	fetcher := &stubFetcher{}
 	settler := &stubSettler{}
-	err := newItemFetcher(stubSource{err: app.ErrNoOriginalSize}, fetcher, &stubAssets{}, settler).Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42})
+	err := newItemFetcher(stubSource{err: app.ErrNoOriginalSize}, fetcher, &stubAssets{}, settler).Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42}, false)
 	if err != nil {
 		t.Fatalf("Run() error = %v, want the failure recorded on the item instead", err)
 	}
@@ -108,7 +109,7 @@ func TestItemFetcherFailsTheItemWhenThereIsNoOriginalSize(t *testing.T) {
 func TestItemFetcherFailsTheItemWhenTheFetchGivesUp(t *testing.T) {
 	settler := &stubSettler{}
 	assets := &stubAssets{}
-	err := newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, &stubFetcher{err: errors.New("media: fetch failed after 3 attempts")}, assets, settler).Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42})
+	err := newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, &stubFetcher{err: fmt.Errorf("%w (3): CDN returned HTTP 503", app.ErrFetchExhausted)}, assets, settler).Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42}, false)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -124,7 +125,7 @@ func TestItemFetcherReturnsCancellationWithoutSettling(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	settler := &stubSettler{}
-	err := newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, &stubFetcher{err: context.Canceled}, &stubAssets{}, settler).Run(ctx, app.FetchJob{DownloadID: 7, PhotoID: 42})
+	err := newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, &stubFetcher{err: context.Canceled}, &stubAssets{}, settler).Run(ctx, app.FetchJob{DownloadID: 7, PhotoID: 42}, false)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() error = %v, want context canceled so the queue retries", err)
 	}
@@ -138,9 +139,10 @@ func TestItemFetcherReturnsInfrastructureErrorsForRetry(t *testing.T) {
 	cases := map[string]app.ItemFetcher{
 		"source lookup": newItemFetcher(stubSource{err: boom}, &stubFetcher{}, &stubAssets{}, &stubSettler{}),
 		"asset record":  newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, &stubFetcher{key: "k", checksum: strings.Repeat("ab", 32), size: 1}, &stubAssets{err: boom}, &stubSettler{}),
+		"blob storage":  newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, &stubFetcher{err: boom}, &stubAssets{}, &stubSettler{}),
 	}
 	for name, fetcher := range cases {
-		if err := fetcher.Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42}); !errors.Is(err, boom) {
+		if err := fetcher.Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42}, false); !errors.Is(err, boom) {
 			t.Errorf("%s: Run() error = %v, want %v", name, err, boom)
 		}
 	}
@@ -155,5 +157,27 @@ func TestParseFetchJobValidatesThePayload(t *testing.T) {
 		if _, err := app.ParseFetchJob([]byte(bad)); err == nil {
 			t.Errorf("ParseFetchJob(%s) accepted an invalid payload", bad)
 		}
+	}
+}
+
+func TestItemFetcherSettlesTheItemWhenTheLastAttemptFailsOnInfrastructure(t *testing.T) {
+	boom := errors.New("blob store unavailable")
+	settler := &stubSettler{}
+	err := newItemFetcher(stubSource{url: "https://cdn.example/o.jpg"}, &stubFetcher{err: boom}, &stubAssets{}, settler).Run(t.Context(), app.FetchJob{DownloadID: 7, PhotoID: 42}, true)
+	if !errors.Is(err, boom) {
+		t.Fatalf("Run() error = %v, want the infrastructure error kept for the queue log", err)
+	}
+	if len(settler.got) != 1 || settler.got[0].state != "failed" || settler.got[0].failure != "fetch_failed" {
+		t.Fatalf("the item was left unsettled: %+v", settler.got)
+	}
+}
+
+func TestItemFetcherKeepsTheContextErrorOnTheLastAttempt(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	settler := &stubSettler{}
+	err := newItemFetcher(stubSource{err: errors.New("lookup failed")}, &stubFetcher{}, &stubAssets{}, settler).Run(ctx, app.FetchJob{DownloadID: 7, PhotoID: 42}, true)
+	if err == nil || len(settler.got) != 0 {
+		t.Fatalf("Run() = %v, settled %+v; a cancelled job must not settle the item", err, settler.got)
 	}
 }

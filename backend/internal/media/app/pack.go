@@ -55,6 +55,9 @@ type ZIPPart struct {
 type PackRepository interface {
 	PackItems(context.Context, int64) ([]PackItem, time.Duration, error)
 	PackedOriginals(context.Context, int64) ([]string, bool, error)
+	// OriginalsInUse returns those of keys that an item of another pending
+	// download still needs, so a shared original is not deleted under it.
+	OriginalsInUse(ctx context.Context, downloadID int64, keys []string) ([]string, error)
 	PackedParts(context.Context, int64) ([]ZIPPart, error)
 	CompletePack(context.Context, int64, string, []ZIPPart) error
 }
@@ -82,7 +85,7 @@ func (p Packer) Pack(ctx context.Context, downloadID int64) error {
 		return fmt.Errorf("media: check existing ZIP parts: %w", err)
 	}
 	if complete {
-		return deletePackedOriginals(ctx, p.Blobs, originals)
+		return p.releaseOriginals(ctx, downloadID, originals)
 	}
 	items, ttl, err := p.Repo.PackItems(ctx, downloadID)
 	if err != nil {
@@ -164,7 +167,27 @@ func (p Packer) Pack(ctx context.Context, downloadID int64) error {
 	for _, item := range files {
 		originalKeys = append(originalKeys, item.BlobKey)
 	}
-	return deletePackedOriginals(ctx, p.Blobs, originalKeys)
+	return p.releaseOriginals(ctx, downloadID, originalKeys)
+}
+
+// releaseOriginals deletes the packed originals except those another pending
+// download still needs; the asset expiry cleaner removes those later.
+func (p Packer) releaseOriginals(ctx context.Context, downloadID int64, keys []string) error {
+	inUse, err := p.Repo.OriginalsInUse(ctx, downloadID, keys)
+	if err != nil {
+		return fmt.Errorf("media: check shared originals: %w", err)
+	}
+	keep := make(map[string]struct{}, len(inUse))
+	for _, key := range inUse {
+		keep[key] = struct{}{}
+	}
+	deletable := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if _, shared := keep[key]; !shared {
+			deletable = append(deletable, key)
+		}
+	}
+	return deletePackedOriginals(ctx, p.Blobs, deletable)
 }
 
 func deletePackedOriginals(ctx context.Context, blobs BlobStore, originals []string) error {

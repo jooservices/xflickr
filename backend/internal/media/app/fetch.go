@@ -15,6 +15,24 @@ import (
 
 const FetchMaxAttempts = 3
 
+// ErrFetchExhausted reports that the CDN could not deliver a file within
+// FetchMaxAttempts attempts; the failure belongs to the file, not to this
+// service.
+var ErrFetchExhausted = errors.New("media: fetch failed after all attempts")
+
+// exhaustedError keeps the readable message "fetch failed after N attempts"
+// while matching ErrFetchExhausted and the last attempt's own error.
+type exhaustedError struct {
+	attempts int
+	last     error
+}
+
+func (e exhaustedError) Error() string {
+	return fmt.Sprintf("media: fetch failed after %d attempts: %v", e.attempts, e.last)
+}
+
+func (e exhaustedError) Unwrap() []error { return []error{ErrFetchExhausted, e.last} }
+
 // CDNRequest describes the only HTTP behavior used for an original download.
 type CDNRequest struct {
 	URL   string
@@ -164,7 +182,7 @@ func (f *Fetcher) attemptLoop(ctx context.Context, job *fetchJob) (string, strin
 		job.lastErr = err
 		attempts++
 	}
-	return "", "", 0, fmt.Errorf("media: fetch failed after %d attempts: %w", FetchMaxAttempts, job.lastErr)
+	return "", "", 0, exhaustedError{attempts: FetchMaxAttempts, last: job.lastErr}
 }
 
 // attempt sends one request and hands the response to answer.

@@ -42,7 +42,7 @@ func ParseFetchJob(data []byte) (FetchJob, error) {
 // OriginalSource finds the CDN URL of a photo's original size. It returns
 // ErrNoOriginalSize when the recorded sizes hold none.
 type OriginalSource interface {
-	OriginalURL(ctx context.Context, photoID int64) (string, error)
+	OriginalURL(ctx context.Context, downloadID, photoID int64) (string, error)
 }
 
 // OriginalFetcher streams one CDN file into temporary storage and returns its
@@ -76,27 +76,45 @@ type ItemFetcher struct {
 	Now func() time.Time
 }
 
-// Run fetches, records and settles the photo of job.
-func (f ItemFetcher) Run(ctx context.Context, job FetchJob) error {
-	source, err := f.Source.OriginalURL(ctx, job.PhotoID)
+// Run fetches, records and settles the photo of job. lastAttempt is true when
+// the queue will not retry the job: a failure that is not the photo's own is
+// then recorded on the item instead of leaving the download waiting forever.
+func (f ItemFetcher) Run(ctx context.Context, job FetchJob, lastAttempt bool) error {
+	source, err := f.Source.OriginalURL(ctx, job.DownloadID, job.PhotoID)
 	if errors.Is(err, ErrNoOriginalSize) {
 		return f.fail(ctx, job, failureNoOriginal)
 	}
 	if err != nil {
-		return fmt.Errorf("media: look up original of photo %d: %w", job.PhotoID, err)
+		return f.retryOrFail(ctx, job, lastAttempt, fmt.Errorf("media: look up original of photo %d: %w", job.PhotoID, err))
 	}
 	key, checksum, size, err := f.Fetcher.Fetch(ctx, source)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return f.fail(ctx, job, failureFetchGaveUp)
+		return f.fetchFailure(ctx, job, lastAttempt, err)
 	}
 	asset, err := f.record(ctx, job.PhotoID, key, checksum, size)
 	if err != nil {
-		return err
+		return f.retryOrFail(ctx, job, lastAttempt, err)
 	}
 	return f.Settle.SettleItem(ctx, job.DownloadID, job.PhotoID, itemStateReady, &asset.ID, "")
+}
+
+// fetchFailure separates the CDN giving up on this file, which fails the item,
+// from storage or wiring errors, which the queue retries.
+func (f ItemFetcher) fetchFailure(ctx context.Context, job FetchJob, lastAttempt bool, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, ErrFetchExhausted) {
+		return f.fail(ctx, job, failureFetchGaveUp)
+	}
+	return f.retryOrFail(ctx, job, lastAttempt, err)
+}
+
+func (f ItemFetcher) retryOrFail(ctx context.Context, job FetchJob, lastAttempt bool, err error) error {
+	if !lastAttempt || ctx.Err() != nil {
+		return err
+	}
+	return errors.Join(err, f.fail(ctx, job, failureFetchGaveUp))
 }
 
 func (f ItemFetcher) fail(ctx context.Context, job FetchJob, reason string) error {
