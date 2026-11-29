@@ -57,6 +57,7 @@ components:
   media-domain:     { in: internal/media/domain/** }
   media-app:        { in: internal/media/app/** }
   media-adapters:   { in: internal/media/adapters/** }
+  media-adapters-gen: { in: internal/media/adapters/postgres/gen/** }
   media-blobstoretest: { in: internal/media/blobstoretest/** }
   sync-app:         { in: internal/sync/app/** }
   sync-adapters:    { in: internal/sync/adapters/** }
@@ -145,7 +146,7 @@ deps:
   media-app:
     mayDependOn: [media-domain, catalog-domain, catalog-app, sharing-domain]
   media-adapters:
-    mayDependOn: [media-domain, media-app, platform, quota-domain, sharing-domain]
+    mayDependOn: [media-domain, media-app, media-adapters-gen, platform, quota-domain, sharing-domain]
   media-blobstoretest:
     mayDependOn: [media-app]
   sync-app:

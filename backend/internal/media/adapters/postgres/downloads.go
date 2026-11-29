@@ -10,7 +10,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/jooservices/xflickr/internal/media/adapters/postgres/gen"
 	mediaapp "github.com/jooservices/xflickr/internal/media/app"
 	mediadomain "github.com/jooservices/xflickr/internal/media/domain"
 	"github.com/jooservices/xflickr/internal/platform/queue"
@@ -43,22 +45,19 @@ func (r Downloads) PackItems(ctx context.Context, downloadID int64) ([]mediaapp.
 	if r.Pool == nil || ctx == nil || downloadID <= 0 {
 		return nil, 0, errors.New("media: pack database, context, and download id are required")
 	}
-	var ttlHours int
-	if err := r.Pool.QueryRow(ctx, `SELECT p.zip_ttl_hours FROM downloads d JOIN users u ON u.id=d.user_id JOIN plans p ON p.id=u.plan_id WHERE d.id=$1`, downloadID).Scan(&ttlHours); err != nil {
+	q := gen.New(r.Pool)
+	ttlHours, err := q.GetDownloadZipTTLHours(ctx, downloadID)
+	if err != nil {
 		return nil, 0, fmt.Errorf("media: load download ZIP TTL: %w", err)
 	}
-	rows, err := r.Pool.Query(ctx, `SELECT di.photo_id, 'photo-'||di.photo_id::text||'-'||COALESCE(a.size_label,'original'), COALESCE(a.blob_key,''), COALESCE(a.bytes,0), COALESCE(encode(a.sha256,'hex'),''), di.error, di.state::text FROM download_items di LEFT JOIN assets a ON a.id=di.asset_id WHERE di.download_id=$1 ORDER BY di.photo_id`, downloadID)
+	rows, err := q.ListDownloadPackItems(ctx, downloadID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("media: load download items for pack: %w", err)
 	}
-	defer rows.Close()
 	items := make([]mediaapp.PackItem, 0)
-	for rows.Next() {
-		var item mediaapp.PackItem
-		var state string
-		if err := rows.Scan(&item.PhotoID, &item.Name, &item.BlobKey, &item.Size, &item.SHA256, &item.Failure, &state); err != nil {
-			return nil, 0, fmt.Errorf("media: scan download pack item: %w", err)
-		}
+	for _, row := range rows {
+		item := mediaapp.PackItem{PhotoID: row.PhotoID, Name: row.Name, BlobKey: row.BlobKey, Size: row.Bytes, SHA256: row.Sha256, Failure: row.Error}
+		state := row.State
 		if state != "ready" && state != "failed" {
 			return nil, 0, fmt.Errorf("media: download item %d is not settled", item.PhotoID)
 		}
@@ -70,9 +69,6 @@ func (r Downloads) PackItems(ctx context.Context, downloadID int64) ([]mediaapp.
 		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("media: read download pack items: %w", err)
-	}
 	return items, time.Duration(ttlHours) * time.Hour, nil
 }
 
@@ -82,28 +78,17 @@ func (r Downloads) PackedOriginals(ctx context.Context, downloadID int64) ([]str
 	if r.Pool == nil || ctx == nil || downloadID <= 0 {
 		return nil, false, errors.New("media: pack database, context, and download id are required")
 	}
-	var complete bool
-	if err := r.Pool.QueryRow(ctx, `SELECT d.status IN ('ready','ready_with_errors') FROM downloads d WHERE d.id=$1`, downloadID).Scan(&complete); err != nil {
+	q := gen.New(r.Pool)
+	complete, err := q.IsDownloadPacked(ctx, downloadID)
+	if err != nil {
 		return nil, false, fmt.Errorf("media: check existing ZIP parts: %w", err)
 	}
 	if !complete {
 		return nil, false, nil
 	}
-	rows, err := r.Pool.Query(ctx, `SELECT a.blob_key FROM download_items di JOIN assets a ON a.id=di.asset_id WHERE di.download_id=$1 AND di.state='ready' AND a.blob_key<>'' ORDER BY di.photo_id`, downloadID)
+	originals, err := q.ListPackedOriginalKeys(ctx, downloadID)
 	if err != nil {
 		return nil, false, fmt.Errorf("media: load originals for ZIP cleanup: %w", err)
-	}
-	defer rows.Close()
-	var originals []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, false, fmt.Errorf("media: scan original for ZIP cleanup: %w", err)
-		}
-		originals = append(originals, key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("media: read originals for ZIP cleanup: %w", err)
 	}
 	return originals, true, nil
 }
@@ -118,21 +103,9 @@ func (r Downloads) OriginalsInUse(ctx context.Context, downloadID int64, keys []
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	rows, err := r.Pool.Query(ctx, `SELECT DISTINCT a.blob_key FROM assets a JOIN download_items di ON di.asset_id=a.id JOIN downloads d ON d.id=di.download_id WHERE a.blob_key=ANY($2::text[]) AND d.id<>$1 AND d.status='pending' AND di.state='ready'`, downloadID, keys)
+	inUse, err := gen.New(r.Pool).ListOriginalsInUse(ctx, gen.ListOriginalsInUseParams{ID: downloadID, Column2: keys})
 	if err != nil {
 		return nil, fmt.Errorf("media: load shared originals: %w", err)
-	}
-	defer rows.Close()
-	var inUse []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, fmt.Errorf("media: scan shared original: %w", err)
-		}
-		inUse = append(inUse, key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("media: read shared originals: %w", err)
 	}
 	return inUse, nil
 }
@@ -150,15 +123,15 @@ func (r Downloads) SettleItem(ctx context.Context, downloadID, photoID int64, st
 		return fmt.Errorf("media: begin item settlement: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var lockedID int64
-	if err := tx.QueryRow(ctx, `SELECT id FROM downloads WHERE id=$1 FOR UPDATE`, downloadID).Scan(&lockedID); err != nil {
+	q := gen.New(tx)
+	if _, err := q.LockDownload(ctx, downloadID); err != nil {
 		return fmt.Errorf("media: lock download for item settlement: %w", err)
 	}
-	tag, err := tx.Exec(ctx, `UPDATE download_items SET state=$3,asset_id=$4,error=$5 WHERE download_id=$1 AND photo_id=$2 AND state NOT IN ('ready','failed')`, downloadID, photoID, state, assetID, failure)
+	affected, err := q.SettleDownloadItem(ctx, gen.SettleDownloadItemParams{DownloadID: downloadID, PhotoID: photoID, State: state, AssetID: nullableInt8(assetID), Error: failure})
 	if err != nil {
 		return fmt.Errorf("media: settle download item: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if affected == 0 {
 		return tx.Commit(ctx)
 	}
 	if err := enqueuePackIfSettled(ctx, tx, r.Jobs, downloadID); err != nil {
@@ -175,13 +148,13 @@ func (r Downloads) publishProgress(ctx context.Context, downloadID int64) {
 	if r.Events == nil {
 		return
 	}
-	var userID, total, settled int64
-	if err := r.Pool.QueryRow(ctx, `SELECT user_id,(SELECT count(*) FROM download_items WHERE download_id=$1),(SELECT count(*) FROM download_items WHERE download_id=$1 AND state IN ('ready','failed')) FROM downloads WHERE id=$1`, downloadID).Scan(&userID, &total, &settled); err != nil {
+	progress, err := gen.New(r.Pool).GetDownloadProgress(ctx, downloadID)
+	if err != nil {
 		slog.WarnContext(ctx, "load download progress event failed", "download_id", downloadID, "error", err)
 		return
 	}
-	data, _ := json.Marshal(map[string]int64{"download_id": downloadID, "completed": settled, "total": total})
-	if err := r.Events.Publish(ctx, platformsse.Event{UserID: userID, Type: "download.progress", Data: data}); err != nil {
+	data, _ := json.Marshal(map[string]int64{"download_id": downloadID, "completed": progress.Settled, "total": progress.Total})
+	if err := r.Events.Publish(ctx, platformsse.Event{UserID: progress.UserID, Type: "download.progress", Data: data}); err != nil {
 		slog.WarnContext(ctx, "publish download progress event failed", "download_id", downloadID, "error", err)
 	}
 }
@@ -199,21 +172,21 @@ func (r Downloads) CompletePack(ctx context.Context, downloadID int64, status st
 		return fmt.Errorf("media: begin ZIP completion: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	partNumbers := make([]int32, 0, len(parts))
+	q := gen.New(tx)
+	partNumbers := make([]int, 0, len(parts))
 	for _, part := range parts {
 		if part.Number <= 0 || uint64(part.Number) > uint64(int32(^uint32(0)>>1)) || part.BlobKey == "" || part.Bytes < 0 || part.ExpiresAt.IsZero() {
 			return errors.New("media: invalid ZIP part metadata")
 		}
-		partNumbers = append(partNumbers, int32(part.Number))
-		if _, err := tx.Exec(ctx, `INSERT INTO download_parts(download_id,part_number,blob_key,bytes,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(download_id,part_number) DO UPDATE SET blob_key=EXCLUDED.blob_key,bytes=EXCLUDED.bytes,expires_at=EXCLUDED.expires_at`, downloadID, part.Number, part.BlobKey, part.Bytes, part.ExpiresAt); err != nil {
+		partNumbers = append(partNumbers, part.Number)
+		if err := q.UpsertDownloadPart(ctx, gen.UpsertDownloadPartParams{DownloadID: downloadID, PartNumber: part.Number, BlobKey: part.BlobKey, Bytes: part.Bytes, ExpiresAt: part.ExpiresAt}); err != nil {
 			return fmt.Errorf("media: save ZIP part: %w", err)
 		}
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM download_parts WHERE download_id=$1 AND NOT (part_number = ANY($2))`, downloadID, partNumbers); err != nil {
+	if err := q.DeleteStaleDownloadParts(ctx, gen.DeleteStaleDownloadPartsParams{DownloadID: downloadID, Column2: partNumbers}); err != nil {
 		return fmt.Errorf("media: remove stale ZIP part metadata: %w", err)
 	}
-	var userID int64
-	err = tx.QueryRow(ctx, `UPDATE downloads SET status=$2 WHERE id=$1 RETURNING user_id`, downloadID, status).Scan(&userID)
+	userID, err := q.SetDownloadStatus(ctx, gen.SetDownloadStatusParams{ID: downloadID, Status: status})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("media: download not found")
 	}
@@ -241,7 +214,7 @@ func (r Downloads) Create(ctx context.Context, download mediadomain.Download, ca
 		return mediadomain.Download{}, fmt.Errorf("media: begin download: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	err = tx.QueryRow(ctx, `INSERT INTO downloads(user_id,kind,subject,status,created_at,expires_at) VALUES($1,$2,$3,'pending',$4,$5) RETURNING id`, download.UserID, string(download.Kind), download.Subject, download.CreatedAt, download.ExpiresAt).Scan(&download.ID)
+	download.ID, err = gen.New(tx).InsertDownload(ctx, gen.InsertDownloadParams{UserID: download.UserID, Kind: string(download.Kind), Subject: download.Subject, CreatedAt: download.CreatedAt, ExpiresAt: download.ExpiresAt})
 	if err != nil {
 		return mediadomain.Download{}, fmt.Errorf("media: insert download: %w", err)
 	}
@@ -279,8 +252,7 @@ func candidateMap(candidates []mediaapp.DownloadItemCandidate) map[int64]mediaap
 func userKeyForPendingSizes(ctx context.Context, tx pgx.Tx, userID int64, items []mediadomain.DownloadItem, candidates map[int64]mediaapp.DownloadItemCandidate) (int64, error) {
 	for _, item := range items {
 		if !candidates[item.PhotoID].SizesConfirmed {
-			var keyID int64
-			err := tx.QueryRow(ctx, `SELECT fa.key_id FROM flickr_accounts fa JOIN api_keys k ON k.id=fa.key_id WHERE fa.user_id=$1 AND fa.status='ok' AND k.status='valid' ORDER BY fa.id LIMIT 1`, userID).Scan(&keyID)
+			keyID, err := gen.New(tx).FindUserFlickrKey(ctx, userID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, mediaapp.ErrNoFlickrKey
 			}
@@ -301,6 +273,7 @@ func insertDownloadItems(ctx context.Context, tx pgx.Tx, download mediadomain.Do
 	for _, item := range download.Items {
 		rows = append(rows, []any{download.ID, item.PhotoID, string(item.State)})
 	}
+	// Hand-written exception: pgx bulk COPY, which sqlc cannot express.
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"download_items"}, []string{"download_id", "photo_id", "state"}, pgx.CopyFromRows(rows)); err != nil {
 		return fmt.Errorf("media: insert download items: %w", err)
 	}
@@ -322,4 +295,12 @@ func enqueueDownloadJobs(ctx context.Context, tx pgx.Tx, jobs queue.JobQueue, do
 		}
 	}
 	return nil
+}
+
+// nullableInt8 maps an optional asset id to the nullable column type.
+func nullableInt8(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
 }

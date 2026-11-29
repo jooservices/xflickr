@@ -46,8 +46,8 @@ func TestPackedPartsValidationAndRead(t *testing.T) {
 		want string
 	}{
 		{name: "query", err: errors.New("query"), want: "load recorded ZIP parts"},
-		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{1}}, scanErr: errors.New("scan")}, want: "scan recorded ZIP part"},
-		{name: "read", rows: &mediaRowsStub{index: -1, err: errors.New("read")}, want: "read recorded ZIP parts"},
+		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{1}}, scanErr: errors.New("scan")}, want: "load recorded ZIP parts"},
+		{name: "read", rows: &mediaRowsStub{index: -1, err: errors.New("read")}, want: "load recorded ZIP parts"},
 	} {
 		testPool := mediaPoolStub{query: func(context.Context, string, ...any) (pgx.Rows, error) {
 			if tc.err != nil {
@@ -95,8 +95,8 @@ func TestPartsForDownloadOwnerFilterAndErrors(t *testing.T) {
 		text string
 	}{
 		{name: "query", err: errors.New("query"), text: "load download parts"},
-		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{int64(8)}}, scanErr: errors.New("scan")}, text: "scan download part"},
-		{name: "read", rows: &mediaRowsStub{index: -1, err: errors.New("read")}, text: "read download parts"},
+		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{int64(8)}}, scanErr: errors.New("scan")}, text: "load download parts"},
+		{name: "read", rows: &mediaRowsStub{index: -1, err: errors.New("read")}, text: "load download parts"},
 		{name: "empty", rows: mediaTestRows(), want: mediaapp.ErrDownloadNotFound},
 	} {
 		pool := mediaPoolStub{query: func(context.Context, string, ...any) (pgx.Rows, error) {
@@ -232,8 +232,8 @@ func TestRetryFailedDownloadAtomicQueueAndValidation(t *testing.T) {
 		{name: "status expired", status: "expired", wantNot: mediaapp.ErrDownloadNotFound},
 		{name: "status invalid", status: "creating", wantNot: mediaapp.ErrDownloadNotFound},
 		{name: "failed items query", status: "ready", queryErr: errors.New("items"), want: "reset failed download items"},
-		{name: "scan failed item", status: "ready", items: &mediaRowsStub{index: -1, values: [][]any{{int64(10)}}, scanErr: errors.New("scan")}, want: "scan failed download item"},
-		{name: "read failed items", status: "ready", items: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "read failed download items"},
+		{name: "scan failed item", status: "ready", items: &mediaRowsStub{index: -1, values: [][]any{{int64(10)}}, scanErr: errors.New("scan")}, want: "reset failed download items"},
+		{name: "read failed items", status: "ready", items: &mediaRowsStub{index: -1, err: errors.New("iterate")}, want: "reset failed download items"},
 		{name: "empty retries", status: "ready", items: mediaTestRows(), wantCount: 0},
 		{name: "reset status", status: "ready", items: mediaTestRows([]any{int64(10)}), execErr: errors.New("status"), want: "reset download status for retry"},
 		{name: "queue rollback", status: "ready", items: mediaTestRows([]any{int64(10)}), queueErr: errors.New("queue"), want: "enqueue failed download item"},
@@ -303,8 +303,8 @@ func TestDownloadExpiryRepositoryMethodsValidateAndHandleRows(t *testing.T) {
 		want string
 	}{
 		{name: "query", err: errors.New("query"), want: "list expired download parts"},
-		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{int64(1)}}, scanErr: errors.New("scan")}, want: "scan expired download part"},
-		{name: "read", rows: &mediaRowsStub{index: -1, err: errors.New("read")}, want: "read expired download parts"},
+		{name: "scan", rows: &mediaRowsStub{index: -1, values: [][]any{{int64(1)}}, scanErr: errors.New("scan")}, want: "list expired download parts"},
+		{name: "read", rows: &mediaRowsStub{index: -1, err: errors.New("read")}, want: "list expired download parts"},
 	} {
 		pool := mediaPoolStub{query: func(context.Context, string, ...any) (pgx.Rows, error) {
 			if tc.err != nil {
