@@ -5,11 +5,10 @@ import type { TouchEvent } from 'react';
 import { Link } from 'react-router';
 import { getPhoto } from '../../shared/api/gen/catalog/catalog';
 import type { CatalogPhoto } from '../../shared/api/gen/models';
-import { Icon, useI18n } from '../../shared';
+import { FOCUSABLE_SELECTOR, Icon, useFocusTrap, useI18n } from '../../shared';
 import styles from './PhotoViewer.module.css';
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = `${FOCUSABLE_SELECTOR}, textarea:not([disabled])`;
 
 export type PhotoViewerProps = {
   photoIds: number[];
@@ -39,6 +38,13 @@ function makeBackgroundInert(dialog: HTMLElement): () => void {
       element.inert = wasInert;
     }
   };
+}
+
+/** The page heading, made focusable, for when the opener is gone. */
+function focusFirstHeading(): HTMLElement | null {
+  const heading = document.querySelector<HTMLElement>('h1');
+  if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+  return heading;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -124,48 +130,22 @@ export function PhotoViewer({
 
   useLayoutEffect(() => {
     const container = dialog.current;
-    if (!container) return;
+    return container ? makeBackgroundInert(container) : undefined;
+  }, []);
 
-    const restoreBackground = makeBackgroundInert(container);
-    closeButton.current?.focus({ preventScroll: true });
-
-    const onKeyDown = (event: KeyboardEvent) => {
+  useFocusTrap(dialog, {
+    onClose,
+    selector: FOCUSABLE,
+    containFocus: true,
+    ignoreOtherModals: true,
+    preventScroll: true,
+    preventEscapeDefault: true,
+    focusFirst: () => closeButton.current?.focus({ preventScroll: true }),
+    getOpener: () => opener,
+    fallbackFocus: focusFirstHeading,
+    onKeyDown: (event) => {
       const activeElement = document.activeElement;
-      const activeModal =
-        activeElement instanceof HTMLElement
-          ? activeElement.closest<HTMLElement>(
-              '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
-            )
-          : null;
-      if (activeModal && activeModal !== container) return;
-
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-
-      if (event.key === 'Tab') {
-        const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
-        const first = items[0];
-        const last = items.at(-1);
-        if (!first || !last) {
-          event.preventDefault();
-          container.focus({ preventScroll: true });
-        } else if (
-          (event.shiftKey &&
-            (document.activeElement === first || !container.contains(document.activeElement))) ||
-          (!event.shiftKey &&
-            (document.activeElement === last || !container.contains(document.activeElement)))
-        ) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus({ preventScroll: true });
-        }
-        return;
-      }
-
-      if (!container.contains(activeElement)) return;
+      if (!dialog.current?.contains(activeElement)) return;
       const photoCount = photoIdsRef.current.length;
       if (isTypingTarget(event.target) || photoCount === 0) return;
       if (event.key === 'ArrowLeft') {
@@ -175,19 +155,8 @@ export function PhotoViewer({
         event.preventDefault();
         setIndex((current) => (current + 1) % photoCount);
       }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      restoreBackground();
-      const target = opener?.isConnected ? opener : document.querySelector<HTMLElement>('h1');
-      if (target) {
-        if (target.tagName === 'H1' && !target.hasAttribute('tabindex')) target.tabIndex = -1;
-        target.focus({ preventScroll: true });
-      }
-    };
-  }, [opener]);
+    },
+  });
 
   const url = photoUrl(photo);
   const imageFailed =
