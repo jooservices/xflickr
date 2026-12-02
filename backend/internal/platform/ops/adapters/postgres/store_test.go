@@ -68,7 +68,7 @@ func TestSnapshotBuildsHealthSummary(t *testing.T) {
 	if snapshot.PhotoSizesJobs != (ops.LaneJobs{Pending: 6, Ready: 12, Running: 13}) {
 		t.Fatalf("photo sizes = %+v", snapshot.PhotoSizesJobs)
 	}
-	if snapshot.Pending.Total != 14 || snapshot.Pending.WithoutKey != 15 || snapshot.Pending.NotBeforeLater != 16 || !snapshot.Pending.Oldest.Equal(oldest) {
+	if snapshot.Pending.Total != 14 || snapshot.Pending.WithoutKey != 15 || !snapshot.Pending.HasDueKey || !snapshot.Pending.Oldest.Equal(oldest) {
 		t.Fatalf("pending = %+v", snapshot.Pending)
 	}
 	if snapshot.CredentialDecryptionFailures != 17 || snapshot.CallsLast10Min != 18 || snapshot.QuotaWaitsLastHour != 21 || snapshot.QuotaWaitsLast10Min != 22 || len(snapshot.Keys) != 1 || snapshot.Keys[0].KeyID != 19 {
@@ -371,7 +371,7 @@ func (db *snapshotDB) QueryRow(ctx context.Context, query string, _ ...any) pgx.
 	case strings.Contains(query, "api_call_log WHERE called_at"):
 		values = []any{int64(18), int64(21), int64(22)}
 	case strings.Contains(query, "FROM work_item_counters WHERE state='pending'"):
-		values = []any{int64(14), int64(15), int64(16), db.oldest}
+		values = []any{int64(14), int64(15), true, db.oldest}
 	default:
 		values = []any{int64(2)}
 	}

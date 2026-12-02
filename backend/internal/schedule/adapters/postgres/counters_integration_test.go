@@ -41,11 +41,18 @@ func TestWorkItemCountersTrackStateAndLane(t *testing.T) {
 	if got := read("pending"); got != 1 {
 		t.Fatalf("pending count after insert = %d, want 1", got)
 	}
+	var keyless int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(keyless_pending),0) FROM work_item_counters WHERE user_id=$1`, userID).Scan(&keyless); err != nil || keyless != 1 {
+		t.Fatalf("keyless count after insert = %d, %v; want 1", keyless, err)
+	}
 	if _, err := tx.Exec(ctx, `UPDATE work_items SET state='running' WHERE id=$1`, itemID); err != nil {
 		t.Fatal(err)
 	}
 	if pending, running := read("pending"), read("running"); pending != 0 || running != 1 {
 		t.Fatalf("counts after transition = pending %d, running %d; want 0, 1", pending, running)
+	}
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(keyless_pending),0) FROM work_item_counters WHERE user_id=$1`, userID).Scan(&keyless); err != nil || keyless != 0 {
+		t.Fatalf("keyless count after transition = %d, %v; want 0", keyless, err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM work_items WHERE id=$1`, itemID); err != nil {
 		t.Fatal(err)
@@ -212,6 +219,7 @@ func TestCounterReconcileRepairsDrift(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup := context.Background()
 		_, _ = pool.Exec(cleanup, `DELETE FROM river_job WHERE id=$1`, jobID)
+		_, _ = pool.Exec(cleanup, `DELETE FROM river_job_completion_buckets WHERE queue=$1`, name)
 		_, _ = pool.Exec(cleanup, `DELETE FROM river_job_counters WHERE queue=$1`, name)
 		_, _ = pool.Exec(cleanup, `DELETE FROM users WHERE id=$1`, userID)
 		_, _ = pool.Exec(cleanup, `DELETE FROM work_item_counters WHERE user_id=$1`, userID)
@@ -220,6 +228,12 @@ func TestCounterReconcileRepairsDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO river_job(args,kind,queue) VALUES('{}','sync_person',$1) RETURNING id`, name).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE river_job SET state='completed',finalized_at=now() WHERE id=$1`, jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM river_job_completion_buckets WHERE queue=$1`, name); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE work_item_counters SET total=total-1 WHERE user_id=$1`, userID); err != nil {
@@ -232,18 +246,21 @@ func TestCounterReconcileRepairsDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.WorkItemGroups == 0 || report.RiverJobGroups == 0 {
-		t.Fatalf("reconcile drift report = %+v, want both tables repaired", report)
+	if report.WorkItemGroups == 0 || report.RiverJobGroups == 0 || report.CompletionBucketGroups == 0 {
+		t.Fatalf("reconcile drift report = %+v, want both tables and recent buckets repaired", report)
 	}
-	var workCount, jobCount int64
+	var workCount, jobCount, bucketCount int64
 	if err := pool.QueryRow(ctx, `SELECT COALESCE(sum(total),0) FROM work_item_counters WHERE user_id=$1`, userID).Scan(&workCount); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT COALESCE(sum(total),0) FROM river_job_counters WHERE queue=$1`, name).Scan(&jobCount); err != nil {
 		t.Fatal(err)
 	}
-	if workCount != 1 || jobCount != 1 {
-		t.Fatalf("reconciled counts = work %d, river %d; want 1, 1", workCount, jobCount)
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(sum(total),0) FROM river_job_completion_buckets WHERE queue=$1`, name).Scan(&bucketCount); err != nil {
+		t.Fatal(err)
+	}
+	if workCount != 1 || jobCount != 1 || bucketCount != 1 {
+		t.Fatalf("reconciled counts = work %d, river %d, bucket %d; want 1, 1, 1", workCount, jobCount, bucketCount)
 	}
 }
 

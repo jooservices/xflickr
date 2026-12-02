@@ -56,9 +56,10 @@ may be skipped by the bounded process cache described in
 | `crawl_interests_paused_idx` | crawl_interests | partial | used | pause checks / enqueue filters | keep |
 | `crawl_interests_selected_idx` / `_starred_idx` / `_depth_idx` | crawl_interests | | used | `photolane.sql` ranking streams | keep |
 | `work_items_active_created_at_idx` | work_items | partial | pending deployment | existing AdminQueue active backlog minimum created_at | keep (JOOXF-496 slice 1) |
-| `work_items_pending_future_idx` | work_items | partial BRIN | pending deployment | pending jobs scheduled after now with a key; avoids competing with the scheduler's ordered btree | keep (JOOXF-496) |
+| `work_items_pending_due_idx` | work_items | partial UTC expression btree | pending deployment | bounded existence check for a keyed pending item whose due time has passed; UTC expression keeps scheduler plans on their selective index | keep (JOOXF-496) |
 | `work_items_pending_created_at_idx` | work_items | partial | pending deployment | oldest pending work item | keep (JOOXF-496) |
 | `river_job_available_queue_created_idx` | river_job | partial | pending deployment | oldest available job per River queue | keep (JOOXF-496) |
+| `river_job_recent_completed_idx` | river_job | partial | pending deployment | reconcile completion buckets for the last two minutes | keep (JOOXF-496) |
 | `work_items_failed_lease_expired_idx` | work_items | partial | not in audit window | Reclaim self-heal for lease-expired failures ordered by `updated_at, id` | keep (JOOXF-386) |
 | `river_job_active_work_item_idx` | river_job | partial expression | not in audit window | Reclaim's live-job lookup by work item ID | keep (JOOXF-386) |
 | `work_items_active_key_count_idx` | work_items | partial | not in audit window | bounded active count by key | keep (JOOXF-386) |
@@ -499,13 +500,14 @@ cost is necessary for correct missing-item detection with this schema.
 
 ## Maintained queue counters (JOOXF-496)
 
-`work_item_counters` stores totals and credential-failure totals by user, state,
+`work_item_counters` stores totals, keyless pending totals and credential-failure totals by user, state,
 person/sizes lane and one of 64 ID shards. `river_job_counters` stores totals
 and photo-size totals by queue, state and shard. Statement-level triggers apply
 only the changed rows; they keep independent state transitions additive and
 reduce contention between jobs. `river_job_completion_buckets` records completed
 jobs by second and shard for the last-minute metric. That metric has up to one
-second of boundary rounding. Older buckets are pruned during reconciliation.
+second of boundary rounding. Reconciliation fills missing recent buckets and
+prunes buckets older than two minutes.
 
 The scheduler reconciles both counter tables at startup and hourly after a
 successful pass, retrying after one minute if a pass fails. It compares
@@ -527,9 +529,10 @@ The isolated `wt_jooxf_496` PostgreSQL fixture inserted 400,000 work items in
 mixed states and 100,000 River jobs. `EXPLAIN` of the actual health, user/admin
 queue, publisher and River metrics SQL showed **no sequential scan** on
 `work_items` or `river_job`. State/lane totals read only the small counters.
-Oldest-age and keyless-pending reads used partial indexes. The keyless count
-still reads matching index entries, so its work grows with the number of
-keyless items; a plan without a sequential scan is not a fixed row bound.
+Oldest-age reads used partial indexes. Keyless-pending reads use a counter.
+The idle-reason check asks whether any keyed pending item is due, using a
+partial btree and an ordered `LIMIT 1` rather than counting every future item. This keeps
+the warning's meaning while bounding its request-time read.
 These are development fixture plans, not production latency measurements.
 
 Run the large plan tests separately after migrating an isolated database:

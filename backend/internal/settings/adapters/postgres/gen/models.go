@@ -1517,5 +1517,6 @@ type WorkItemCounter struct {
 	Lane               string
 	Shard              int16
 	Total              int64
+	KeylessPending     int64
 	CredentialFailures int64
 }

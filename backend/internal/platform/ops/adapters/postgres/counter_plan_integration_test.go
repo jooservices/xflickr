@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,10 +44,11 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 	if err := tx.QueryRow(ctx, `INSERT INTO api_keys(user_id,label,key_public,secret_sealed,per_hour_limit,per_second_limit,burst,status) VALUES($1,'health plan',$2,'{}',3600,4,5,'valid') RETURNING id`, userID, name).Scan(&keyID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO work_items(kind,subject_key,user_id,key_id,state)
+	if _, err := tx.Exec(ctx, `INSERT INTO work_items(kind,subject_key,user_id,key_id,state,not_before)
     SELECT 'sync_person',$1||n,$2,CASE WHEN n<=10 THEN NULL ELSE $3::bigint END,
       CASE WHEN n<=350000 THEN 'pending' WHEN n<=375000 THEN 'done'
-           WHEN n<=390000 THEN 'failed' ELSE 'ready' END
+           WHEN n<=390000 THEN 'failed' ELSE 'ready' END,
+      CASE WHEN n<=350000 THEN now()+interval '1 hour' ELSE now() END
     FROM generate_series(1,400000) n`, name, userID, keyID); err != nil {
 		t.Fatal(err)
 	}
@@ -76,5 +78,30 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 			t.Fatal(err)
 		}
 		rows.Close()
+	}
+	// A future-heavy backlog must not make the request scan every matching row.
+	for _, due := range []bool{false, true} {
+		if due {
+			if _, err := tx.Exec(ctx, `UPDATE work_items SET not_before=now() WHERE subject_key=$1`, name+"11"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var raw []byte
+		if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+pendingWorkSQL).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var plans []struct {
+			Plan struct {
+				SharedHitBlocks  int64 `json:"Shared Hit Blocks"`
+				SharedReadBlocks int64 `json:"Shared Read Blocks"`
+			} `json:"Plan"`
+		}
+		if err := json.Unmarshal(raw, &plans); err != nil || len(plans) != 1 {
+			t.Fatalf("decode health plan: %v", err)
+		}
+		blocks := plans[0].Plan.SharedHitBlocks + plans[0].Plan.SharedReadBlocks
+		if blocks >= 500 {
+			t.Fatalf("health query with due=%t touched %d blocks, want fewer than 500", due, blocks)
+		}
 	}
 }

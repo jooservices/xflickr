@@ -66,7 +66,7 @@ func (k KeyStatus) Remaining() int64 {
 type Pending struct {
 	Total          int64
 	WithoutKey     int64
-	NotBeforeLater int64
+	HasDueKey      bool
 	Oldest         time.Time
 }
 
@@ -204,7 +204,7 @@ func idleReason(pending Pending, keys []KeyStatus) string {
 		return ReasonNoKey
 	case exhausted == usable:
 		return ReasonQuotaExhausted
-	case pending.NotBeforeLater >= pending.Total-pending.WithoutKey:
+	case !pending.HasDueKey:
 		return ReasonNotBeforeLater
 	default:
 		return ReasonUnknown

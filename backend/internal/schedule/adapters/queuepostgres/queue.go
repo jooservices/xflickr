@@ -218,7 +218,7 @@ func (s *Store) PublishQueueState(ctx context.Context) error {
 		return fmt.Errorf("schedule: query queue state ready jobs: %w", err)
 	}
 	var keyless int64
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM work_items WHERE state='pending' AND key_id IS NULL`).Scan(&keyless); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(keyless_pending),0)::bigint FROM work_item_counters WHERE state='pending'`).Scan(&keyless); err != nil {
 		return fmt.Errorf("schedule: query queue state keyless work: %w", err)
 	}
 	payload, err := json.Marshal(map[string]any{"backlog_by_lane": lanes, "ready_jobs": ready, "pending_without_key": keyless})

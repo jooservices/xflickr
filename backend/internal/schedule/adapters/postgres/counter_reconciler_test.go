@@ -80,12 +80,12 @@ func (r fakeCounterRow) Scan(dest ...any) error {
 }
 
 func TestCounterReconcilerReturnsDriftAndCommits(t *testing.T) {
-	tx := &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(2)}, {value: int64(3)}, {value: int64(4)}}}
+	tx := &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(2)}, {value: int64(3)}, {value: int64(4)}, {value: int64(5)}}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	reconciler := CounterReconciler{db: fakeCounterDB{tx: tx}, logger: logger}
 	got, err := reconciler.Reconcile(t.Context())
-	if err != nil || got.WorkItemGroups != 2 || got.RiverJobGroups != 3 || got.PrunedCompletionBuckets != 4 || !tx.committed {
-		t.Fatalf("Reconcile = %+v, %v, committed=%v; want 2/3/4 and commit", got, err, tx.committed)
+	if err != nil || got.WorkItemGroups != 2 || got.RiverJobGroups != 3 || got.PrunedCompletionBuckets != 4 || got.CompletionBucketGroups != 5 || !tx.committed {
+		t.Fatalf("Reconcile = %+v, %v, committed=%v; want 2/3/4/5 and commit", got, err, tx.committed)
 	}
 }
 
@@ -102,9 +102,10 @@ func TestCounterReconcilerReportsFailures(t *testing.T) {
 		{"work", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {err: boom}}}}, "reconcile work item counters"},
 		{"river", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {err: boom}}}}, "reconcile river job counters"},
 		{"prune", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {err: boom}}}}, "prune completion buckets"},
-		{"mark", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}}, execErr: boom}}, "mark counters initialized"},
-		{"missing state", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}}, missing: true}}, "counter state is missing"},
-		{"commit", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}}, commitErr: boom}}, "commit counter reconciliation"},
+		{"buckets", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}, {err: boom}}}}, "reconcile completion buckets"},
+		{"mark", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}}, execErr: boom}}, "mark counters initialized"},
+		{"missing state", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}}, missing: true}}, "counter state is missing"},
+		{"commit", fakeCounterDB{tx: &fakeCounterTx{rows: []fakeCounterRow{{value: true}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}, {value: int64(0)}}, commitErr: boom}}, "commit counter reconciliation"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

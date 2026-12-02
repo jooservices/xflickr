@@ -202,8 +202,8 @@ const (
 	failureCountSQL        = `SELECT COALESCE(sum(credential_failures),0)::bigint FROM work_item_counters`
 	pendingWorkSQL         = `SELECT
   (SELECT COALESCE(sum(total),0)::bigint FROM work_item_counters WHERE state='pending'),
-  (SELECT count(*) FROM work_items WHERE state='pending' AND key_id IS NULL),
-  (SELECT count(*) FROM work_items WHERE state='pending' AND key_id IS NOT NULL AND not_before > now()),
+  (SELECT COALESCE(sum(keyless_pending),0)::bigint FROM work_item_counters WHERE state='pending'),
+  COALESCE((SELECT true FROM work_items WHERE state='pending' AND key_id IS NOT NULL AND (not_before AT TIME ZONE 'UTC') <= (now() AT TIME ZONE 'UTC') ORDER BY (not_before AT TIME ZONE 'UTC') LIMIT 1), false),
   (SELECT min(created_at) FROM work_items WHERE state='pending')`
 	photoSizesJobsSQL = `SELECT
   COALESCE(sum(photo_sizes) FILTER (WHERE state IN ('pending','scheduled','retryable')),0)::bigint,
@@ -246,7 +246,7 @@ FROM api_call_log WHERE called_at > now() - interval '1 hour'`).Scan(&snap.Calls
 		return ops.Snapshot{}, err
 	}
 	var oldest *time.Time
-	if err := s.queryRow(ctx, q, &snap, "pending_work", pendingWorkSQL).Scan(&snap.Pending.Total, &snap.Pending.WithoutKey, &snap.Pending.NotBeforeLater, &oldest); err != nil {
+	if err := s.queryRow(ctx, q, &snap, "pending_work", pendingWorkSQL).Scan(&snap.Pending.Total, &snap.Pending.WithoutKey, &snap.Pending.HasDueKey, &oldest); err != nil {
 		return ops.Snapshot{}, err
 	}
 	if oldest != nil {
