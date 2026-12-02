@@ -9,6 +9,7 @@ import { KeysPage } from '../../pages/keys';
 import { LibraryPage } from '../../pages/library';
 import { ProfilePage } from '../../pages/profile/ProfilePage';
 import { SetupPage } from '../../pages/setup/SetupPage';
+import { SharingPage } from '../../pages/sharing/SharingPage';
 import { USER_NAV } from '../shells/nav';
 import type { UserNavItem } from '../shells/nav';
 import { UserNotFound } from './UserNotFound';
@@ -21,6 +22,7 @@ const userPageTable: Record<string, () => ReactElement> = {
   '/crawl': () => <CrawlPage />,
   '/albums': () => <AlbumsPage />,
   '/keys': () => <KeysPage />,
+  '/sharing': () => <SharingPage />,
 };
 
 function userElement(item: UserNavItem): ReactElement {

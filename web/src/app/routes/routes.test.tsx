@@ -8,6 +8,7 @@ import { PlaceholderPage } from '../../pages';
 import { HomePage } from '../../pages/home/HomePage';
 import { LibraryPage } from '../../pages/library';
 import { ProfilePage } from '../../pages/profile/ProfilePage';
+import { SharingPage } from '../../pages/sharing/SharingPage';
 import { ContactsPage } from '../../pages/contacts/ContactsPage';
 import { CrawlPage } from '../../pages/crawl';
 import { AlbumsPage } from '../../pages/albums';
@@ -36,6 +37,7 @@ const USER_PAGES: Record<string, unknown> = {
   '/crawl': CrawlPage,
   '/albums': AlbumsPage,
   '/keys': KeysPage,
+  '/sharing': SharingPage,
 };
 
 /** Admin pages by ADMIN_NAV path; every other admin path is a placeholder. */
