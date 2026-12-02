@@ -53,7 +53,7 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 	if _, err := tx.Exec(ctx, `ANALYZE work_items`); err != nil {
 		t.Fatal(err)
 	}
-	queries := []string{workItemStateCountsSQL, riverJobStateCountsSQL, credentialFailuresSQL, pendingWorkSQL, photoSizesJobsSQL}
+	queries := []string{workItemStateCountsSQL, riverJobStateCountsSQL, failureCountSQL, pendingWorkSQL, photoSizesJobsSQL}
 	baseScan := regexp.MustCompile(`Seq Scan on (work_items|river_job)(\s|$)`)
 	for _, query := range queries {
 		rows, err := tx.Query(ctx, "EXPLAIN (FORMAT TEXT) "+query)

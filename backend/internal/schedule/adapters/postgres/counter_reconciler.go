@@ -56,6 +56,29 @@ func (r CounterReconciler) Reconcile(ctx context.Context) (CounterDrift, error) 
 	if !acquired {
 		return CounterDrift{}, ErrCounterReconcileBusy
 	}
+	report, err := reconcileCounterRows(ctx, tx)
+	if err != nil {
+		return CounterDrift{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return CounterDrift{}, fmt.Errorf("schedule: commit counter reconciliation: %w", err)
+	}
+	r.logDrift(ctx, report)
+	return report, nil
+}
+
+func (r CounterReconciler) logDrift(ctx context.Context, report CounterDrift) {
+	if report.WorkItemGroups == 0 && report.RiverJobGroups == 0 {
+		return
+	}
+	logger := r.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.WarnContext(ctx, "queue counters drift repaired", "work_item_groups", report.WorkItemGroups, "river_job_groups", report.RiverJobGroups)
+}
+
+func reconcileCounterRows(ctx context.Context, tx pgx.Tx) (CounterDrift, error) {
 	var report CounterDrift
 	if err := tx.QueryRow(ctx, reconcileWorkItemCountersSQL).Scan(&report.WorkItemGroups); err != nil {
 		return CounterDrift{}, fmt.Errorf("schedule: reconcile work item counters: %w", err)
@@ -75,16 +98,6 @@ func (r CounterReconciler) Reconcile(ctx context.Context) (CounterDrift, error) 
 	}
 	if !initialized {
 		return CounterDrift{}, errors.New("schedule: counter state is missing")
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return CounterDrift{}, fmt.Errorf("schedule: commit counter reconciliation: %w", err)
-	}
-	if report.WorkItemGroups > 0 || report.RiverJobGroups > 0 {
-		logger := r.logger
-		if logger == nil {
-			logger = slog.Default()
-		}
-		logger.WarnContext(ctx, "queue counters drift repaired", "work_item_groups", report.WorkItemGroups, "river_job_groups", report.RiverJobGroups)
 	}
 	return report, nil
 }

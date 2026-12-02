@@ -72,6 +72,9 @@ func New(pool *pgxpool.Pool) *Store {
 const activeBacklog = "('pending', 'ready', 'running', 'waiting')"
 
 func (s *Store) requireCounters(ctx context.Context) error {
+	if s == nil || s.pool == nil || ctx == nil {
+		return errors.New("schedule: queue database and context are required")
+	}
 	var initialized bool
 	if err := s.pool.QueryRow(ctx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
 		return fmt.Errorf("schedule: read queue counter state: %w", err)
@@ -134,9 +137,6 @@ ORDER BY lanes.lane`
 }
 
 func (s *Store) AdminQueue(ctx context.Context) (app.AdminQueue, error) {
-	if s == nil || s.pool == nil || ctx == nil {
-		return app.AdminQueue{}, errors.New("schedule: queue database and context are required")
-	}
 	if err := s.requireCounters(ctx); err != nil {
 		return app.AdminQueue{}, err
 	}
@@ -185,9 +185,6 @@ GROUP BY 1,2 HAVING sum(w.total)>0 ORDER BY 1,2`)
 
 // PublishQueueState records a minute-level queue snapshot for event consumers.
 func (s *Store) PublishQueueState(ctx context.Context) error {
-	if s == nil || s.pool == nil || ctx == nil {
-		return errors.New("schedule: queue state database and context are required")
-	}
 	if err := s.requireCounters(ctx); err != nil {
 		return err
 	}

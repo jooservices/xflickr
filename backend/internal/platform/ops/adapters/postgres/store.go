@@ -39,15 +39,8 @@ var _ ops.Store = Store{}
 
 // Snapshot reads every number of the health report.
 func (s Store) Snapshot(ctx context.Context) (ops.Snapshot, error) {
-	if ctx == nil || s.Pool == nil {
-		return ops.Snapshot{}, errors.New("ops: postgres pool is required")
-	}
-	var initialized bool
-	if err := s.Pool.QueryRow(ctx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
-		return ops.Snapshot{}, fmt.Errorf("ops: read queue counter state: %w", err)
-	}
-	if !initialized {
-		return ops.Snapshot{}, errors.New("ops: queue counters are not initialized")
+	if err := s.requireCounters(ctx); err != nil {
+		return ops.Snapshot{}, err
 	}
 	timeout := s.StatementTimeout
 	if timeout <= 0 {
@@ -74,6 +67,20 @@ func (s Store) Snapshot(ctx context.Context) (ops.Snapshot, error) {
 		return snap, nil
 	}
 	return s.snapshotWith(ctx, s.Pool)
+}
+
+func (s Store) requireCounters(ctx context.Context) error {
+	if ctx == nil || s.Pool == nil {
+		return errors.New("ops: postgres pool is required")
+	}
+	var initialized bool
+	if err := s.Pool.QueryRow(ctx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
+		return fmt.Errorf("ops: read queue counter state: %w", err)
+	}
+	if !initialized {
+		return errors.New("ops: queue counters are not initialized")
+	}
+	return nil
 }
 
 // recoveringQuerier isolates each statement behind a SAVEPOINT so a cancelled
@@ -183,19 +190,21 @@ func (r *recoveringRows) finish(err error) {
 	_, _ = r.tx.Exec(r.ctx, "RELEASE SAVEPOINT "+r.sp)
 }
 
-const workItemStateCountsSQL = `SELECT state, sum(total)::bigint FROM work_item_counters GROUP BY state`
-const riverJobStateCountsSQL = `SELECT state::text, sum(total)::bigint FROM river_job_counters GROUP BY state`
-const credentialFailuresSQL = `SELECT COALESCE(sum(credential_failures),0)::bigint FROM work_item_counters`
-const pendingWorkSQL = `SELECT
+const (
+	workItemStateCountsSQL = `SELECT state, sum(total)::bigint FROM work_item_counters GROUP BY state`
+	riverJobStateCountsSQL = `SELECT state::text, sum(total)::bigint FROM river_job_counters GROUP BY state`
+	failureCountSQL        = `SELECT COALESCE(sum(credential_failures),0)::bigint FROM work_item_counters`
+	pendingWorkSQL         = `SELECT
   (SELECT COALESCE(sum(total),0)::bigint FROM work_item_counters WHERE state='pending'),
   (SELECT count(*) FROM work_items WHERE state='pending' AND key_id IS NULL),
   (SELECT count(*) FROM work_items WHERE state='pending' AND key_id IS NOT NULL AND not_before > now()),
   (SELECT min(created_at) FROM work_items WHERE state='pending')`
-const photoSizesJobsSQL = `SELECT
+	photoSizesJobsSQL = `SELECT
   COALESCE(sum(photo_sizes) FILTER (WHERE state IN ('pending','scheduled','retryable')),0)::bigint,
   COALESCE(sum(photo_sizes) FILTER (WHERE state='available'),0)::bigint,
   COALESCE(sum(photo_sizes) FILTER (WHERE state='running'),0)::bigint
 FROM river_job_counters`
+)
 
 func (s Store) snapshotWith(ctx context.Context, q Querier) (ops.Snapshot, error) {
 	var snap ops.Snapshot
@@ -220,7 +229,7 @@ func (s Store) snapshotWith(ctx context.Context, q Querier) (ops.Snapshot, error
 	}
 	snap.FailedWorkItems = snap.WorkItems["failed"]
 	snap.DeadJobs = snap.RiverJobs["discarded"]
-	if err := s.queryRow(ctx, q, &snap, "credential_decryption_failures", credentialFailuresSQL).Scan(&snap.CredentialDecryptionFailures); err != nil {
+	if err := s.queryRow(ctx, q, &snap, "credential_decryption_failures", failureCountSQL).Scan(&snap.CredentialDecryptionFailures); err != nil {
 		return ops.Snapshot{}, err
 	}
 	if err := s.queryRow(ctx, q, &snap, "recent_calls", `SELECT
