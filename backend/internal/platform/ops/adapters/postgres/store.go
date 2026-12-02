@@ -70,7 +70,9 @@ func (s Store) requireCounters(ctx context.Context) error {
 	if ctx == nil || s.Pool == nil {
 		return errors.New("ops: postgres pool is required")
 	}
-	readCtx, cancel := context.WithTimeout(ctx, s.timeout())
+	// Readiness is a single-row guard, independent of the per-metric timeout.
+	// Tests deliberately set that timeout to 1ms to exercise SAVEPOINT recovery.
+	readCtx, cancel := context.WithTimeout(ctx, max(s.timeout(), DefaultStatementTimeout))
 	defer cancel()
 	var initialized bool
 	if err := s.Pool.QueryRow(readCtx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
