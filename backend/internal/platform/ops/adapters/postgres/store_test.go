@@ -22,7 +22,7 @@ func TestSnapshotUsesTransactionTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !txDB.began || !txDB.committed || !pool.sawTimeout || snapshot.Counts.Photos != 3 {
+	if !txDB.began || !txDB.committed || !pool.sawTimeout || !pool.counterDeadline || snapshot.Counts.Photos != 3 {
 		t.Fatalf("began=%v committed=%v timeout=%v counts=%+v", txDB.began, txDB.committed, pool.sawTimeout, snapshot.Counts)
 	}
 	if pool.savepoints < 1 || pool.releases < 1 {
@@ -214,26 +214,27 @@ func TestLoadHealthSettingsBounds(t *testing.T) {
 
 type snapshotDB struct {
 	pgx.Rows
-	uninitialized  bool
-	oldest         *time.Time
-	groupedQueries int
-	calls          int
-	failAt         int
-	estimate       int64
-	queryErr       error
-	scanErr        error
-	rowsErr        error
-	exactPhotos    bool
-	photoSizesScan bool
-	exactFavorites bool
-	timeoutQuery   string
-	timeoutOnCall  int
-	timeoutCalls   int
-	settings       map[string]string
-	sawTimeout     bool
-	savepoints     int
-	releases       int
-	rollbacks      int
+	uninitialized   bool
+	counterDeadline bool
+	oldest          *time.Time
+	groupedQueries  int
+	calls           int
+	failAt          int
+	estimate        int64
+	queryErr        error
+	scanErr         error
+	rowsErr         error
+	exactPhotos     bool
+	photoSizesScan  bool
+	exactFavorites  bool
+	timeoutQuery    string
+	timeoutOnCall   int
+	timeoutCalls    int
+	settings        map[string]string
+	sawTimeout      bool
+	savepoints      int
+	releases        int
+	rollbacks       int
 }
 
 type beginDB struct {
@@ -323,8 +324,9 @@ func (db *snapshotDB) Query(_ context.Context, query string, _ ...any) (pgx.Rows
 	}
 }
 
-func (db *snapshotDB) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+func (db *snapshotDB) QueryRow(ctx context.Context, query string, _ ...any) pgx.Row {
 	if strings.Contains(query, "FROM queue_counter_state") {
+		_, db.counterDeadline = ctx.Deadline()
 		return snapshotRow{values: []any{!db.uninitialized}}
 	}
 	db.calls++

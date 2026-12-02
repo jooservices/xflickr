@@ -102,22 +102,42 @@ func TestWorkItemCountersHandleConcurrentTransitions(t *testing.T) {
 		_, _ = pool.Exec(cleanup, `DELETE FROM users WHERE id=$1`, userID)
 		_, _ = pool.Exec(cleanup, `DELETE FROM work_item_counters WHERE user_id=$1`, userID)
 	})
-	var ids [2]int64
-	for i := range ids {
-		if err := pool.QueryRow(ctx, `INSERT INTO work_items(kind,subject_key,user_id) VALUES('sync_person',$1,$2) RETURNING id`, fmt.Sprintf("%s-%d", name, i), userID).Scan(&ids[i]); err != nil {
+	rows, err := pool.Query(ctx, `INSERT INTO work_items(kind,subject_key,user_id)
+    SELECT 'sync_person',$1||'-'||n,$2 FROM generate_series(1,65) n RETURNING id`, name, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var allIDs []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
 			t.Fatal(err)
 		}
+		allIDs = append(allIDs, id)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatal(err)
+	}
+	rows.Close()
+	if len(allIDs) != 65 || allIDs[0]%64 != allIDs[64]%64 {
+		t.Fatalf("counter fixture must contain two items in one shard: %v", allIDs)
+	}
+	ids := [2]int64{allIDs[0], allIDs[64]}
 	var wg sync.WaitGroup
 	errs := make(chan error, len(ids))
+	start := make(chan struct{})
 	for _, id := range ids {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			<-start
 			_, err := pool.Exec(ctx, `UPDATE work_items SET state='running' WHERE id=$1`, id)
 			errs <- err
 		}()
 	}
+	close(start)
 	wg.Wait()
 	close(errs)
 	for err := range errs {
@@ -129,8 +149,8 @@ func TestWorkItemCountersHandleConcurrentTransitions(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT COALESCE(sum(total) FILTER (WHERE state='pending'),0), COALESCE(sum(total) FILTER (WHERE state='running'),0) FROM work_item_counters WHERE user_id=$1`, userID).Scan(&pending, &running); err != nil {
 		t.Fatal(err)
 	}
-	if pending != 0 || running != 2 {
-		t.Fatalf("concurrent counts = pending %d, running %d; want 0, 2", pending, running)
+	if pending != 63 || running != 2 {
+		t.Fatalf("concurrent counts = pending %d, running %d; want 63, 2", pending, running)
 	}
 }
 
@@ -262,5 +282,36 @@ func TestRiverJobCompletionBucketsFollowFinalization(t *testing.T) {
 	}
 	if got := read(); got != 0 {
 		t.Fatalf("completion count after delete = %d, want 0", got)
+	}
+}
+
+func TestRiverJobCompletionBucketsIgnoreOldFinalizations(t *testing.T) {
+	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
+		t.Skip("run with the isolated worktree database")
+	}
+	pool := openBacklogPool(t)
+	ctx := t.Context()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	queue := fmt.Sprintf("counter-old-completion-%d", time.Now().UnixNano())
+	var jobID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO river_job(args,kind,queue) VALUES('{}','sync_person',$1) RETURNING id`, queue).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE river_job SET state='completed',finalized_at=now()-interval '3 minutes' WHERE id=$1`, jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM river_job WHERE id=$1`, jobID); err != nil {
+		t.Fatal(err)
+	}
+	var buckets int64
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM river_job_completion_buckets WHERE queue=$1`, queue).Scan(&buckets); err != nil {
+		t.Fatal(err)
+	}
+	if buckets != 0 {
+		t.Fatalf("old completed job created %d bucket rows, want 0", buckets)
 	}
 }

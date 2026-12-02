@@ -507,7 +507,8 @@ reduce contention between jobs. `river_job_completion_buckets` records completed
 jobs by second and shard for the last-minute metric. That metric has up to one
 second of boundary rounding. Older buckets are pruned during reconciliation.
 
-The scheduler reconciles both counter tables at startup and hourly. It compares
+The scheduler reconciles both counter tables at startup and hourly after a
+successful pass, retrying after one minute if a pass fails. It compares
 each counter key against a consistent snapshot of the base table and applies
 only the difference, so concurrent trigger updates are preserved. Any corrected
 group is logged. A successful reconcile has **zero count drift** at its snapshot;

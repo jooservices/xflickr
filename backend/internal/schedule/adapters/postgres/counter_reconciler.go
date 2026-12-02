@@ -92,11 +92,11 @@ func reconcileCounterRows(ctx context.Context, tx pgx.Tx) (CounterDrift, error) 
 ) SELECT count(*) FROM removed`).Scan(&report.PrunedCompletionBuckets); err != nil {
 		return CounterDrift{}, fmt.Errorf("schedule: prune completion buckets: %w", err)
 	}
-	var initialized bool
-	if err := tx.QueryRow(ctx, `UPDATE queue_counter_state SET initialized=TRUE,reconciled_at=now() WHERE id=TRUE RETURNING initialized`).Scan(&initialized); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE queue_counter_state SET initialized=TRUE,reconciled_at=now() WHERE id=TRUE`)
+	if err != nil {
 		return CounterDrift{}, fmt.Errorf("schedule: mark counters initialized: %w", err)
 	}
-	if !initialized {
+	if tag.RowsAffected() != 1 {
 		return CounterDrift{}, errors.New("schedule: counter state is missing")
 	}
 	return report, nil

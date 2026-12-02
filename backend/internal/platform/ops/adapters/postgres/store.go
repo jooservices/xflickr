@@ -42,10 +42,7 @@ func (s Store) Snapshot(ctx context.Context) (ops.Snapshot, error) {
 	if err := s.requireCounters(ctx); err != nil {
 		return ops.Snapshot{}, err
 	}
-	timeout := s.StatementTimeout
-	if timeout <= 0 {
-		timeout = DefaultStatementTimeout
-	}
+	timeout := s.timeout()
 	if s.DB != nil {
 		tx, err := s.DB.Begin(ctx)
 		if err != nil {
@@ -73,14 +70,23 @@ func (s Store) requireCounters(ctx context.Context) error {
 	if ctx == nil || s.Pool == nil {
 		return errors.New("ops: postgres pool is required")
 	}
+	readCtx, cancel := context.WithTimeout(ctx, s.timeout())
+	defer cancel()
 	var initialized bool
-	if err := s.Pool.QueryRow(ctx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
+	if err := s.Pool.QueryRow(readCtx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
 		return fmt.Errorf("ops: read queue counter state: %w", err)
 	}
 	if !initialized {
 		return errors.New("ops: queue counters are not initialized")
 	}
 	return nil
+}
+
+func (s Store) timeout() time.Duration {
+	if s.StatementTimeout > 0 {
+		return s.StatementTimeout
+	}
+	return DefaultStatementTimeout
 }
 
 // recoveringQuerier isolates each statement behind a SAVEPOINT so a cancelled

@@ -90,7 +90,7 @@ BEGIN
         END IF;
     END IF;
     IF TG_OP <> 'INSERT' THEN
-        IF OLD.state='completed' THEN
+        IF OLD.state='completed' AND OLD.finalized_at>=now()-interval '2 minutes' THEN
             INSERT INTO river_job_completion_buckets (queue,second_at,shard,total)
             VALUES (OLD.queue,date_trunc('second',OLD.finalized_at),(OLD.id % 64)::smallint,-1)
             ON CONFLICT (queue,second_at,shard) DO UPDATE
@@ -98,7 +98,7 @@ BEGIN
         END IF;
     END IF;
     IF TG_OP <> 'DELETE' THEN
-        IF NEW.state='completed' THEN
+        IF NEW.state='completed' AND NEW.finalized_at>=now()-interval '2 minutes' THEN
             INSERT INTO river_job_completion_buckets (queue,second_at,shard,total)
             VALUES (NEW.queue,date_trunc('second',NEW.finalized_at),(NEW.id % 64)::smallint,1)
             ON CONFLICT (queue,second_at,shard) DO UPDATE

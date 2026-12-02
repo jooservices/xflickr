@@ -38,3 +38,12 @@ func TestQueueCounterReconcileStopsBeforeDatabaseClose(t *testing.T) {
 		t.Fatal("counter reconciliation did not stop on cancellation")
 	}
 }
+
+func TestCounterReconcileRetriesFailuresSooner(t *testing.T) {
+	if got := counterReconcileDelay(context.DeadlineExceeded); got != time.Minute {
+		t.Fatalf("failure retry = %s, want 1m", got)
+	}
+	if got := counterReconcileDelay(nil); got != time.Hour {
+		t.Fatalf("successful interval = %s, want 1h", got)
+	}
+}
