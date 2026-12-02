@@ -1,7 +1,7 @@
 -- +goose NO TRANSACTION
 -- +goose Up
 CREATE INDEX CONCURRENTLY work_items_pending_future_idx
-    ON work_items (not_before)
+    ON work_items USING brin (not_before)
     WHERE state='pending' AND key_id IS NOT NULL;
 
 CREATE INDEX CONCURRENTLY work_items_pending_created_at_idx

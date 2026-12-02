@@ -56,7 +56,7 @@ may be skipped by the bounded process cache described in
 | `crawl_interests_paused_idx` | crawl_interests | partial | used | pause checks / enqueue filters | keep |
 | `crawl_interests_selected_idx` / `_starred_idx` / `_depth_idx` | crawl_interests | | used | `photolane.sql` ranking streams | keep |
 | `work_items_active_created_at_idx` | work_items | partial | pending deployment | existing AdminQueue active backlog minimum created_at | keep (JOOXF-496 slice 1) |
-| `work_items_pending_future_idx` | work_items | partial | pending deployment | pending jobs scheduled after now with a key | keep (JOOXF-496) |
+| `work_items_pending_future_idx` | work_items | partial BRIN | pending deployment | pending jobs scheduled after now with a key; avoids competing with the scheduler's ordered btree | keep (JOOXF-496) |
 | `work_items_pending_created_at_idx` | work_items | partial | pending deployment | oldest pending work item | keep (JOOXF-496) |
 | `river_job_available_queue_created_idx` | river_job | partial | pending deployment | oldest available job per River queue | keep (JOOXF-496) |
 | `work_items_failed_lease_expired_idx` | work_items | partial | not in audit window | Reclaim self-heal for lease-expired failures ordered by `updated_at, id` | keep (JOOXF-386) |
