@@ -5,6 +5,9 @@ import { apiRead, apiWrite } from '../steps/api';
 import { expectNoErrorPage, monitor } from '../steps/monitor';
 import {
   clickRevokeOthers,
+  changeSharingOnScreen,
+  expectSharingOnScreen,
+  sharingScreenChoice,
   closeContexts,
   confirmDialog,
   currentMemberStatus,
@@ -22,7 +25,7 @@ import {
   revokeSession,
   submitPasswordChange,
 } from '../steps/profile';
-import { currentOrigin, openPage } from '../steps/session';
+import { currentOrigin, openPage, reloadPage } from '../steps/session';
 
 export async function showSignedInAccount(page: Page): Promise<void> {
   const watch = monitor(page);
@@ -120,29 +123,22 @@ export async function updateAndRestoreSharing(page: Page): Promise<void> {
 export async function updateAndRestoreSharingScreen(page: Page): Promise<void> {
   const watch = monitor(page);
   await openPage(page, '/sharing');
-  const toggle = page.getByTestId('sharing-toggle');
-  await expect(toggle).toBeVisible();
-  const originalEnabled = await toggle.isChecked();
+  const originalEnabled = await sharingScreenChoice(page);
   const target = !originalEnabled;
   try {
-    await toggle.click();
-    if (!target) {
-      await expect(page.getByTestId('sharing-off-confirmation')).toBeVisible();
-      await page.getByTestId('sharing-confirm-off').click();
-    }
-    await expect(toggle).toBeChecked({ checked: target });
+    await changeSharingOnScreen(page, target);
     const response = await apiRead(page, '/api/v1/me/sharing');
     expect(response.status).toBe(200);
     expect((response.body as Sharing).data?.enabled).toBe(target);
-    await expect(page.getByTestId('sharing-shared-count')).toBeVisible();
+    await expectSharingOnScreen(page, target);
   } finally {
     const restored = await apiWrite(page, 'PUT', '/api/v1/me/sharing', {
       enabled: originalEnabled,
     });
     expect(restored.status).toBe(200);
   }
-  await page.reload();
-  await expect(toggle).toBeChecked({ checked: originalEnabled });
+  await reloadPage(page);
+  await expectSharingOnScreen(page, originalEnabled);
   await expectNoErrorPage(page, '/sharing');
   watch.expectClean('/sharing');
 }

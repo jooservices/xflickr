@@ -11,6 +11,7 @@ type Props = {
   skeleton: boolean;
   stale: boolean;
   busy: boolean;
+  countPending: boolean;
   actionError: boolean;
   confirmOff: boolean;
   onConfirmOff: () => void;
@@ -63,7 +64,8 @@ export function SharingBody(props: Props) {
         fetching={sharing.isFetching}
         refreshError={sharing.isError}
         busy={props.busy}
-        actionError={props.actionError}
+        countPending={props.countPending}
+        actionError={props.actionError && !props.confirmOff}
         onConfirmOff={props.onConfirmOff}
         onChange={props.onChange}
         onRetry={() => void sharing.refetch()}
@@ -71,6 +73,7 @@ export function SharingBody(props: Props) {
       {props.confirmOff && (
         <SharingDialog
           busy={props.busy}
+          actionError={props.actionError}
           onCancel={props.onCancelOff}
           onConfirm={() => void props.onChange(false)}
         />

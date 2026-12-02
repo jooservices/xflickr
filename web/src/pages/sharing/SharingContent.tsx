@@ -9,6 +9,7 @@ type Props = {
   fetching: boolean;
   refreshError: boolean;
   busy: boolean;
+  countPending: boolean;
   actionError: boolean;
   onConfirmOff: () => void;
   onChange: (enabled: boolean) => Promise<boolean>;
@@ -16,7 +17,7 @@ type Props = {
 };
 
 export function SharingContent(props: Props) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { data } = props;
   return (
     <>
@@ -46,46 +47,7 @@ export function SharingContent(props: Props) {
           </div>
           {props.actionError && <p role="alert">{t('user.sharing.error.update')}</p>}
         </section>
-        <section className={styles.card} data-testid="sharing-summary" aria-busy={props.fetching}>
-          <h2>{t('user.sharing.summary.title')}</h2>
-          <div className={styles.stats}>
-            <div>
-              <strong data-testid="sharing-shared-count">
-                {new Intl.NumberFormat(locale).format(data.shared_record_count)}
-              </strong>
-              <span>{t('user.sharing.summary.shared')}</span>
-            </div>
-            <div>
-              <strong data-testid="sharing-received-count">{data.enabled ? '—' : '0'}</strong>
-              <span>{t('user.sharing.summary.received')}</span>
-            </div>
-            <div>
-              <strong data-testid="sharing-calls-saved-count">{data.enabled ? '—' : '0'}</strong>
-              <span>{t('user.sharing.summary.saved')}</span>
-            </div>
-          </div>
-          {data.enabled && <p>{t('common.not-available.title')}</p>}
-          {props.stale && (
-            <p role="status" data-testid="sharing-updated-at">
-              {t('user.sharing.stale')}
-            </p>
-          )}
-          {props.refreshError && (
-            <div role="alert">
-              {t('user.sharing.error.summary')}
-              <button type="button" onClick={props.onRetry} data-testid="sharing-summary-retry">
-                {t('common.retry')}
-              </button>
-            </div>
-          )}
-          {data.shared_record_count === 0 && (
-            <div data-testid="sharing-empty-state">
-              <strong>{t('user.sharing.empty.title')}</strong>
-              <p>{t('user.sharing.empty.text')}</p>
-              <Link to="/crawl">{t('user.sharing.empty.cta')}</Link>
-            </div>
-          )}
-        </section>
+        <SharingSummary {...props} />
       </div>
       {!data.enabled && (
         <p className={styles.notice} data-testid="sharing-off-notice">
@@ -93,5 +55,54 @@ export function SharingContent(props: Props) {
         </p>
       )}
     </>
+  );
+}
+
+function SharingSummary(props: Props) {
+  const { t, locale } = useI18n();
+  const { data } = props;
+  return (
+    <section className={styles.card} data-testid="sharing-summary" aria-busy={props.fetching}>
+      <h2>{t('user.sharing.summary.title')}</h2>
+      <div className={styles.stats}>
+        <div>
+          <strong data-testid="sharing-shared-count">
+            {props.countPending
+              ? '—'
+              : new Intl.NumberFormat(locale).format(data.shared_record_count)}
+          </strong>
+          <span>{t('user.sharing.summary.shared')}</span>
+        </div>
+        <div>
+          <strong data-testid="sharing-received-count">{data.enabled ? '—' : '0'}</strong>
+          <span>{t('user.sharing.summary.received')}</span>
+        </div>
+        <div>
+          <strong data-testid="sharing-calls-saved-count">{data.enabled ? '—' : '0'}</strong>
+          <span>{t('user.sharing.summary.saved')}</span>
+        </div>
+      </div>
+      {data.enabled && <p>{t('common.not-available.title')}</p>}
+      {props.stale && (
+        <p role="status" data-testid="sharing-updated-at">
+          {t('user.sharing.stale')}
+        </p>
+      )}
+      {props.refreshError && (
+        <div role="alert">
+          {t('user.sharing.error.summary')}
+          <button type="button" onClick={props.onRetry} data-testid="sharing-summary-retry">
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
+      {!props.countPending && data.shared_record_count === 0 && (
+        <div data-testid="sharing-empty-state">
+          <strong>{t('user.sharing.empty.title')}</strong>
+          <p>{t('user.sharing.empty.text')}</p>
+          <Link to="/crawl">{t('user.sharing.empty.cta')}</Link>
+        </div>
+      )}
+    </section>
   );
 }

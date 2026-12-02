@@ -16,10 +16,15 @@ export function SharingPage() {
   const [confirmOff, setConfirmOff] = useState(false);
   const [actionError, setActionError] = useState(false);
   const [notice, setNotice] = useState('');
+  const [countPending, setCountPending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const sharing = useQuery({
     queryKey: KEY,
-    queryFn: ({ signal }) => loadSharing(signal),
+    queryFn: async ({ signal }) => {
+      const summary = await loadSharing(signal);
+      setCountPending(false);
+      return summary;
+    },
     retry: false,
     refetchInterval: REFRESH_MS,
   });
@@ -50,6 +55,7 @@ export function SharingPage() {
     try {
       const saved = await update.mutateAsync(enabled);
       const previous = sharing.data as SharingSummary;
+      setCountPending(saved.enabled && !previous.enabled);
       client.setQueryData<SharingSummary>(KEY, {
         ...previous,
         enabled: saved.enabled,
@@ -83,6 +89,7 @@ export function SharingPage() {
           (sharing.isError || now - sharing.dataUpdatedAt > REFRESH_MS)
         }
         busy={update.isPending}
+        countPending={countPending}
         actionError={actionError}
         confirmOff={confirmOff}
         onConfirmOff={() => setConfirmOff(true)}

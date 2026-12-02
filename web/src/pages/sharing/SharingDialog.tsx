@@ -2,18 +2,25 @@ import { useRef } from 'react';
 import { useFocusTrap, useI18n } from '../../shared';
 import styles from './SharingPage.module.css';
 
-type Props = { busy: boolean; onCancel: () => void; onConfirm: () => void };
+type Props = { busy: boolean; actionError: boolean; onCancel: () => void; onConfirm: () => void };
 
-export function SharingDialog({ busy, onCancel, onConfirm }: Props) {
+export function SharingDialog({ busy, actionError, onCancel, onConfirm }: Props) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  useFocusTrap(dialog, { onClose: onCancel, focusFirst: () => cancel.current?.focus() });
+  useFocusTrap(dialog, {
+    onClose: () => {
+      if (!busy) onCancel();
+    },
+    focusFirst: () => cancel.current?.focus(),
+    containFocus: true,
+  });
 
   return (
     <div className={styles.scrim}>
       <div
         ref={dialog}
+        tabIndex={-1}
         className={styles.dialog}
         role="alertdialog"
         aria-modal="true"
@@ -23,6 +30,11 @@ export function SharingDialog({ busy, onCancel, onConfirm }: Props) {
       >
         <h2 id="sharing-confirm-title">{t('user.sharing.confirm.title')}</h2>
         <p id="sharing-confirm-text">{t('user.sharing.confirm.text')}</p>
+        {actionError && (
+          <p role="alert" data-testid="sharing-dialog-error">
+            {t('user.sharing.error.update')}
+          </p>
+        )}
         <div className={styles.actions}>
           <button ref={cancel} type="button" disabled={busy} onClick={onCancel}>
             {t('common.cancel')}

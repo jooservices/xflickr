@@ -77,7 +77,10 @@ describe('SharingPage', () => {
     renderApp({ session: userSession, path: '/sharing' });
     fireEvent.click(await screen.findByTestId('sharing-toggle'));
     fireEvent.click(screen.getByTestId('sharing-confirm-off'));
-    await waitFor(() => expect(screen.getByTestId('sharing-off-confirmation')).toBeInTheDocument());
+    const dialog = await screen.findByTestId('sharing-off-confirmation');
+    await waitFor(() => expect(screen.getByTestId('sharing-dialog-error')).toBeInTheDocument());
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByTestId('sharing-confirm-off')).toBeEnabled();
     expect(screen.getByTestId('sharing-toggle')).toBeChecked();
   });
 
@@ -145,7 +148,9 @@ describe('SharingPage', () => {
     renderApp({ session: userSession, path: '/sharing' });
     fireEvent.click(await screen.findByTestId('sharing-toggle'));
     fireEvent.click(screen.getByTestId('sharing-confirm-off'));
-    expect(await screen.findByTestId('sharing-off-confirmation')).toBeInTheDocument();
+    expect(await screen.findByTestId('sharing-dialog-error')).toBeInTheDocument();
+    expect(screen.getByTestId('sharing-off-confirmation')).toBeInTheDocument();
+    expect(screen.getByTestId('sharing-confirm-off')).toBeEnabled();
     expect(screen.getByTestId('sharing-toggle')).toBeChecked();
   });
 
@@ -167,5 +172,69 @@ describe('SharingPage', () => {
     } finally {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     }
+  });
+  it('does not reuse the off-state zero count until the enabled summary refreshes', async () => {
+    let reads = 0;
+    server.use(
+      http.get('*/api/v1/me/sharing', () => {
+        reads += 1;
+        if (reads === 1) return HttpResponse.json(summary(false, 0));
+        if (reads === 2) return new HttpResponse(null, { status: 500 });
+        return HttpResponse.json(summary(true, 7));
+      }),
+      http.put('*/api/v1/me/sharing', () => HttpResponse.json(choice(true))),
+    );
+    renderApp({ session: userSession, path: '/sharing' });
+    fireEvent.click(await screen.findByTestId('sharing-toggle'));
+    expect(await screen.findByTestId('sharing-summary-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('sharing-shared-count')).toHaveTextContent('—');
+    expect(screen.queryByTestId('sharing-empty-state')).toBeNull();
+    fireEvent.click(screen.getByTestId('sharing-summary-retry'));
+    await waitFor(() => expect(screen.getByTestId('sharing-shared-count')).toHaveTextContent('7'));
+  });
+
+  it('keeps focus in the confirmation dialog while the disable request is pending', async () => {
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    load(true, 5);
+    server.use(
+      http.put('*/api/v1/me/sharing', async () => {
+        await pending;
+        return HttpResponse.json(choice(false));
+      }),
+    );
+    renderApp({ session: userSession, path: '/sharing' });
+    fireEvent.click(await screen.findByTestId('sharing-toggle'));
+    fireEvent.click(screen.getByTestId('sharing-confirm-off'));
+    const dialog = screen.getByTestId('sharing-off-confirmation');
+    await waitFor(() => expect(screen.getByTestId('sharing-confirm-off')).toBeDisabled());
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(dialog).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByTestId('sharing-off-confirmation')).toBeNull());
+  });
+  it('shows an update error beside the switch when enabling fails', async () => {
+    load(false, 0);
+    server.use(http.put('*/api/v1/me/sharing', () => new HttpResponse(null, { status: 500 })));
+    renderApp({ session: userSession, path: '/sharing' });
+    fireEvent.click(await screen.findByTestId('sharing-toggle'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not update your sharing choice.',
+    );
+    expect(screen.getByTestId('sharing-toggle')).not.toBeChecked();
+  });
+
+  it('closes the confirmation dialog with Escape before a request starts', async () => {
+    load(true, 5);
+    renderApp({ session: userSession, path: '/sharing' });
+    fireEvent.click(await screen.findByTestId('sharing-toggle'));
+    expect(screen.getByTestId('sharing-off-confirmation')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('sharing-off-confirmation')).toBeNull();
+    expect(screen.getByTestId('sharing-toggle')).toBeChecked();
   });
 });
