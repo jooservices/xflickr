@@ -4,7 +4,11 @@ The crawl cycle schedules a full reconciliation for each interested person
 using the user's `reconcile_interval`, which defaults to 30 days. The setting
 is user-overridable. A durable `reconcile` work item reads all pages from
 `flickr.people.getPhotos`, then all pages from `flickr.favorites.getList`.
-Both lists share the work item's start-time checkpoint.
+Both lists share the work item's start-time checkpoint. Each photo
+present in the owner photo pages is confirmed at that checkpoint inside its
+page transaction, even when ordinary re-crawl would skip an unchanged row for
+an hour. Each favorite sighting refreshes `seen_at`. The final diff can then
+use the checkpoint without marking a present photo or favorite as missing.
 
 The engine applies a diff only after the final favorites page succeeds. A
 malformed response, failed page, or incomplete work item leaves the previous
