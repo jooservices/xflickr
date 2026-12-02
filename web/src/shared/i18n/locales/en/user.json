@@ -65,11 +65,15 @@
   "sharing.never.title": "Never shared",
   "sharing.off.notice": "Sharing is off. You only see records crawled through your own access, and your crawl may repeat calls others already made.",
   "sharing.stale": "Sharing counts may be out of date.",
+  "sharing.summary.from-users": "from other users",
   "sharing.summary.received": "You receive",
+  "sharing.summary.records": "records visible to others",
   "sharing.summary.saved": "Calls saved",
   "sharing.summary.shared": "You share",
   "sharing.summary.title": "What sharing gives you",
+  "sharing.summary.week": "this week",
   "sharing.title": "Sharing",
   "sharing.toast.disabled": "Sharing is off.",
-  "sharing.toast.enabled": "Sharing is on."
+  "sharing.toast.enabled": "Sharing is on.",
+  "sharing.updated": "Updated {{time}}"
 }

@@ -6,6 +6,7 @@ import styles from './SharingPage.module.css';
 type Props = {
   data: SharingSummary;
   stale: boolean;
+  updatedSeconds: number;
   fetching: boolean;
   refreshError: boolean;
   busy: boolean;
@@ -31,6 +32,7 @@ export function SharingContent(props: Props) {
               type="checkbox"
               role="switch"
               checked={data.enabled}
+              aria-checked={data.enabled}
               disabled={props.busy}
               aria-label={t('user.sharing.choice.title')}
               aria-describedby="sharing-public sharing-never-text"
@@ -72,19 +74,26 @@ function SharingSummary(props: Props) {
               : new Intl.NumberFormat(locale).format(data.shared_record_count)}
           </strong>
           <span>{t('user.sharing.summary.shared')}</span>
+          <small>{t('user.sharing.summary.records')}</small>
         </div>
         <div>
           <strong data-testid="sharing-received-count">{data.enabled ? '—' : '0'}</strong>
           <span>{t('user.sharing.summary.received')}</span>
+          <small>{t('user.sharing.summary.from-users')}</small>
         </div>
         <div>
           <strong data-testid="sharing-calls-saved-count">{data.enabled ? '—' : '0'}</strong>
           <span>{t('user.sharing.summary.saved')}</span>
+          <small>{t('user.sharing.summary.week')}</small>
         </div>
       </div>
       {data.enabled && <p>{t('common.not-available.title')}</p>}
       {props.stale && (
         <p role="status" data-testid="sharing-updated-at">
+          {t('user.sharing.updated', {
+            time: lastUpdated(locale, props.updatedSeconds),
+          })}
+          {' · '}
           {t('user.sharing.stale')}
         </p>
       )}
@@ -105,4 +114,10 @@ function SharingSummary(props: Props) {
       )}
     </section>
   );
+}
+
+function lastUpdated(locale: string, seconds: number): string {
+  const unit = seconds >= 60 ? 'minute' : 'second';
+  const elapsed = unit === 'minute' ? Math.floor(seconds / 60) : Math.max(1, seconds);
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'always' }).format(-elapsed, unit);
 }

@@ -65,11 +65,15 @@
   "sharing.never.title": "Không bao giờ được chia sẻ",
   "sharing.off.notice": "Chia sẻ đang tắt. Bạn chỉ thấy dữ liệu được thu thập bằng quyền truy cập của mình và quá trình thu thập có thể lặp lại các lượt gọi mà người khác đã thực hiện.",
   "sharing.stale": "Số liệu chia sẻ có thể đã cũ.",
+  "sharing.summary.from-users": "từ người dùng khác",
   "sharing.summary.received": "Bạn nhận được",
+  "sharing.summary.records": "bản ghi hiển thị với người khác",
   "sharing.summary.saved": "Lượt gọi tiết kiệm",
   "sharing.summary.shared": "Bạn chia sẻ",
   "sharing.summary.title": "Chia sẻ mang lại điều gì",
+  "sharing.summary.week": "tuần này",
   "sharing.title": "Chia sẻ",
   "sharing.toast.disabled": "Đã tắt chia sẻ.",
-  "sharing.toast.enabled": "Đã bật chia sẻ."
+  "sharing.toast.enabled": "Đã bật chia sẻ.",
+  "sharing.updated": "Cập nhật {{time}}"
 }

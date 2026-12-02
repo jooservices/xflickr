@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw/http';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderApp, userSession } from '../../test/render';
 import { restEnvelope } from '../../test/rest';
 import { server } from '../../test/server';
@@ -24,6 +24,9 @@ describe('SharingPage', () => {
     expect(screen.getByTestId('sharing-never-shared')).toBeInTheDocument();
     expect(screen.getByTestId('sharing-received-count')).toHaveTextContent('—');
     expect(screen.getByTestId('sharing-calls-saved-count')).toHaveTextContent('—');
+    expect(screen.getByTestId('sharing-summary')).toHaveTextContent('records visible to others');
+    expect(screen.getByTestId('sharing-summary')).toHaveTextContent('from other users');
+    expect(screen.getByTestId('sharing-summary')).toHaveTextContent('this week');
   });
 
   it('enables sharing and displays the zero-record empty state', async () => {
@@ -125,7 +128,7 @@ describe('SharingPage', () => {
     await waitFor(() => expect(requests).toBeGreaterThan(1));
     expect(await screen.findByTestId('sharing-summary-retry')).toBeInTheDocument();
     expect(screen.getByTestId('sharing-shared-count')).toHaveTextContent('12');
-    expect(screen.getByTestId('sharing-updated-at')).toBeInTheDocument();
+    expect(screen.getByTestId('sharing-updated-at')).toHaveTextContent('Updated');
     fail = false;
     fireEvent.click(screen.getByTestId('sharing-summary-retry'));
     await waitFor(() => expect(screen.queryByTestId('sharing-summary-retry')).toBeNull());
@@ -236,5 +239,47 @@ describe('SharingPage', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('sharing-off-confirmation')).toBeNull();
     expect(screen.getByTestId('sharing-toggle')).toBeChecked();
+  });
+  it('offers a retry after the initial sharing request takes over ten seconds', async () => {
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let requests = 0;
+    server.use(
+      http.get('*/api/v1/me/sharing', async () => {
+        requests += 1;
+        if (requests === 1) await pending;
+        return HttpResponse.json(summary(false, 0));
+      }),
+    );
+    const start = Date.now();
+    renderApp({ session: userSession, path: '/sharing' });
+    expect(screen.getByTestId('sharing-loading-state')).toBeInTheDocument();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 11_000);
+    try {
+      expect(
+        await screen.findByTestId('sharing-error-state', {}, { timeout: 2_500 }),
+      ).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+    fireEvent.click(screen.getByTestId('sharing-error-retry'));
+    expect(await screen.findByTestId('sharing-setting-card')).toBeInTheDocument();
+    release();
+  });
+  it('shows elapsed minutes when a sharing summary becomes stale', async () => {
+    load(true, 12);
+    const start = Date.now();
+    renderApp({ session: userSession, path: '/sharing' });
+    expect(await screen.findByTestId('sharing-shared-count')).toHaveTextContent('12');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 61_000);
+    try {
+      expect(
+        await screen.findByTestId('sharing-updated-at', {}, { timeout: 2_500 }),
+      ).toHaveTextContent('1 minute ago');
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

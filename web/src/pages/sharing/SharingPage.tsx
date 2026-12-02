@@ -18,6 +18,7 @@ export function SharingPage() {
   const [notice, setNotice] = useState('');
   const [countPending, setCountPending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [loadStartedAt, setLoadStartedAt] = useState(() => Date.now());
   const sharing = useQuery({
     queryKey: KEY,
     queryFn: async ({ signal }) => {
@@ -26,7 +27,7 @@ export function SharingPage() {
       return summary;
     },
     retry: false,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: (query) => Math.min(REFRESH_MS * 2 ** query.state.errorUpdateCount, 120_000),
   });
   const update = useMutation({ mutationFn: saveSharing });
   const skeleton = useLoadingTiming(sharing.isPending, 200);
@@ -38,7 +39,7 @@ export function SharingPage() {
   }, [t]);
 
   useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 5_000);
+    const tick = window.setInterval(() => setNow(Date.now()), 1_000);
     const visible = () => {
       if (document.visibilityState === 'visible') void refetch();
     };
@@ -84,6 +85,12 @@ export function SharingPage() {
       <SharingBody
         sharing={sharing}
         skeleton={skeleton}
+        timedOut={sharing.isPending && now - loadStartedAt >= 10_000}
+        updatedSeconds={Math.max(0, Math.floor((now - sharing.dataUpdatedAt) / 1000))}
+        onRetry={() => {
+          setLoadStartedAt(Date.now());
+          void client.cancelQueries({ queryKey: KEY }).then(() => refetch());
+        }}
         stale={
           sharing.data !== undefined &&
           (sharing.isError || now - sharing.dataUpdatedAt > REFRESH_MS)

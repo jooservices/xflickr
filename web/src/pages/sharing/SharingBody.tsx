@@ -9,6 +9,9 @@ import { SharingDialog } from './SharingDialog';
 type Props = {
   sharing: UseQueryResult<SharingSummary, Error>;
   skeleton: boolean;
+  timedOut: boolean;
+  updatedSeconds: number;
+  onRetry: () => void;
   stale: boolean;
   busy: boolean;
   countPending: boolean;
@@ -32,14 +35,14 @@ export function SharingBody(props: Props) {
       />
     );
   }
-  if (sharing.isPending) {
+  if (sharing.isPending && !props.timedOut) {
     return (
       <div data-testid="sharing-loading-state">
         <LoadingState
           testId="sharing"
           label={t('user.sharing.loading')}
           skeleton={props.skeleton}
-          tiles={2}
+          tiles={4}
         />
       </div>
     );
@@ -51,7 +54,7 @@ export function SharingBody(props: Props) {
           testId="sharing"
           title={t('user.sharing.error.title')}
           text={t('user.sharing.error.text')}
-          onRetry={() => void sharing.refetch()}
+          onRetry={props.onRetry}
         />
       </div>
     );
@@ -61,6 +64,7 @@ export function SharingBody(props: Props) {
       <SharingContent
         data={sharing.data}
         stale={props.stale}
+        updatedSeconds={props.updatedSeconds}
         fetching={sharing.isFetching}
         refreshError={sharing.isError}
         busy={props.busy}
