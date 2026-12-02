@@ -16,8 +16,9 @@ import (
 
 // Repository stores catalog records.
 type Repository struct {
-	queries *gen.Queries
-	db      gen.DBTX
+	queries        *gen.Queries
+	db             gen.DBTX
+	writeBatchSize int
 }
 
 // New creates a catalog repository backed by a pgx connection or pool.
@@ -25,7 +26,17 @@ func New(database gen.DBTX) (*Repository, error) {
 	if database == nil {
 		return nil, errors.New("catalog: postgres database is required")
 	}
-	return &Repository{queries: gen.New(database), db: database}, nil
+	return &Repository{queries: gen.New(database), db: database, writeBatchSize: UpsertPeopleBatchMax}, nil
+}
+
+// WithWriteBatchSize returns a repository using bounded catalog write chunks.
+func (r *Repository) WithWriteBatchSize(size int) (*Repository, error) {
+	if r == nil || size < 1 || size > UpsertPeopleBatchMax {
+		return nil, errors.New("catalog: write batch size must be between 1 and 500")
+	}
+	copy := *r
+	copy.writeBatchSize = size
+	return &copy, nil
 }
 
 func validateBatchSize(size int) error {

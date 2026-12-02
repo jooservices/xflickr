@@ -15,9 +15,21 @@ record_id)` makes repeated pages and crash reruns idempotent and preserves the
 first committed observation time. Duplicate records within a page produce one
 observation write. Each page records observations set-based: one
 `INSERT ... SELECT ... FROM unnest(ids) ON CONFLICT DO NOTHING` per record kind,
-split into chunks of at most 500 unique ids, in the page transaction
+split into chunks of at most the administrator setting `catalog.write_batch_size`
+(default 500, allowed 1–500) unique ids, in the page transaction
 (`Observer.ObserveMany`). An error rolls back both catalog and observations. The engine's
 existing locked-state/cursor check also rejects stale page commits.
+
+The crawl engine shares a bounded in-process cache of committed observation IDs.
+Its key includes user, connected account, kind and record ID. The administrator
+settings `catalog.observation_cache_size` (default 20,000; 0 disables it)
+and `catalog.observation_cache_ttl` (default 600 seconds) bound memory and
+staleness. A cache hit omits the redundant observation insert. Entries are added
+only after the page transaction commits; rollback, serialization retry and stale
+page rejection add nothing. Process restart yields safe misses. The cache never
+controls favorites reconciliation: every favorite sighting still refreshes
+`seen_at`. The observation cache is process-local, so different workers may
+occasionally repeat an idempotent insert.
 
 ## Observed record kinds
 
@@ -86,3 +98,20 @@ Flickr and reads actual observed catalog results without SQL observation inserts
 The base's catalog screens are placeholders, so the browser navigates the real
 catalog JSON endpoints after visiting Crawl; catalog UI implementation stays out
 of scope. `web/e2e/support/catalog.ts` is absent on this base.
+
+## JOOXF-526 local measurement
+
+On the isolated worktree PostgreSQL database, three 500-favorite samples of
+the previous writer used 1,000 SQL statements in one pgx client call. The
+set-based writer used two SQL statements in one pgx client call, with 500 rows
+written for the insert and refresh phases. Median elapsed time from these
+small samples was 176 ms to 171 ms for insert and 91 ms to 119 ms for refresh;
+latency did not consistently improve. WAL bytes were similar. The established
+benefit is fewer SQL statements and server parse/execute operations, not a
+measured speedup for every phase. The test is
+`TestMeasureFavorites500` with `XFLICKR_INTEGRATION_TEST=1`.
+
+For observations, the unit workload with 500 unique IDs and batch size 125
+issued four insert statements on the first pass and zero after those IDs were
+recorded in the committed cache. Rollback tests verify no cache publication.
+The cache is not durable, and production hit rate is not measured here.

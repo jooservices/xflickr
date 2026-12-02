@@ -36,6 +36,9 @@ type Effective struct {
 	PhotoFavoritesEnabled     bool
 	PhotoFacetMaxPages        int
 	PhotoFacetPageSize        int
+	CatalogWriteBatchSize     int
+	ObservationCacheSize      int
+	ObservationCacheTTL       time.Duration
 	PerKeyReadyCap            int
 	NodeReadyCap              int
 	MediaReadyCap             int

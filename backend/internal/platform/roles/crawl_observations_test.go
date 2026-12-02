@@ -14,6 +14,8 @@ import (
 	catalogdomain "github.com/jooservices/xflickr/internal/catalog/domain"
 	crawlpostgres "github.com/jooservices/xflickr/internal/crawl/adapters/postgres"
 	crawlapp "github.com/jooservices/xflickr/internal/crawl/app"
+	settingsapp "github.com/jooservices/xflickr/internal/settings/app"
+	settingsdomain "github.com/jooservices/xflickr/internal/settings/domain"
 )
 
 func TestObservedCatalogRejectsMissingAttribution(t *testing.T) {
@@ -86,7 +88,7 @@ func TestObservedCatalogBindsTransactionalWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scoped, err := (&observedCatalog{Repository: repo, conn: conn}).ForObserver(t.Context(), 1, 2)
+	scoped, err := (&observedCatalog{Repository: repo, conn: conn, settings: settingsapp.New(photoFacetSettingsRepository{snapshot: settingsdomain.DefaultSnapshot()}), cache: observations.NewCache()}).ForObserver(t.Context(), 1, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

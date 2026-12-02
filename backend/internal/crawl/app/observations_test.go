@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	catalog "github.com/jooservices/xflickr/internal/catalog/domain"
 	"github.com/jooservices/xflickr/internal/crawl/domain"
 )
 
@@ -81,5 +82,32 @@ func TestEngineBindsActualAccountBeforeQuotaAndWrites(t *testing.T) {
 				t.Fatal("invalid attribution wrote catalog")
 			}
 		})
+	}
+}
+
+type cacheSpy struct{ calls int }
+
+func (s *cacheSpy) Remember(_, _ int64, _ []catalog.Person, _ []catalog.Photo) { s.calls++ }
+
+func TestObservationCachePublishesOnlyAfterPageCommit(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		rig := newRig(t)
+		spy := &cacheSpy{}
+		rig.engine.ObservationCache = spy
+		rig.facet.result = domain.Result{People: []catalog.Person{{NSID: "p"}}, Photos: []catalog.Photo{{ID: 1}}}
+		if fail {
+			rig.tx.failOn = "finish"
+		}
+		err := rig.engine.Handle(t.Context(), rig.store.item.ID)
+		if (err != nil) != fail {
+			t.Fatalf("Handle error = %v, fail=%t", err, fail)
+		}
+		want := 1
+		if fail {
+			want = 0
+		}
+		if spy.calls != want {
+			t.Fatalf("published %d times, want %d", spy.calls, want)
+		}
 	}
 }

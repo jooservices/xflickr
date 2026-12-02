@@ -202,20 +202,25 @@ type ProgressNotifier interface {
 }
 
 // Engine runs work items for every registered facet: one task is one API page.
+type CommittedObservationCache interface {
+	Remember(userID, accountID int64, people []catalog.Person, photos []catalog.Photo)
+}
+
 type Engine struct {
-	States   EntityStates
-	Registry *Registry
-	Store    Store
-	Units    UnitOfWork
-	Keys     KeyChooser
-	Governor Governor
-	Flickr   Flickr
-	Health   NodeHealth
-	Progress ProgressNotifier
-	Settings EffectiveSettings
-	Timing   Timing
-	Logger   *slog.Logger
-	Now      func() time.Time
+	ObservationCache CommittedObservationCache
+	States           EntityStates
+	Registry         *Registry
+	Store            Store
+	Units            UnitOfWork
+	Keys             KeyChooser
+	Governor         Governor
+	Flickr           Flickr
+	Health           NodeHealth
+	Progress         ProgressNotifier
+	Settings         EffectiveSettings
+	Timing           Timing
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 
 // ParseJobArgs reads the work item id from the scheduler's job arguments.
@@ -426,6 +431,8 @@ func (e *Engine) commit(ctx context.Context, item domain.Item, result domain.Res
 	committed := false
 	staleContactsScan := false
 	err := e.Units.Do(ctx, func(w Writers) error {
+		committed = false
+		staleContactsScan = false
 		current, err := w.Work.Lock(ctx, item.ID)
 		if err != nil {
 			return err
@@ -458,6 +465,7 @@ func (e *Engine) commit(ctx context.Context, item domain.Item, result domain.Res
 	if err != nil {
 		return err
 	}
+	e.rememberCommittedObservations(committed, item, result)
 	if staleContactsScan {
 		return e.Store.FinishStaleContactsScan(ctx, item.ID)
 	}
@@ -465,6 +473,15 @@ func (e *Engine) commit(ctx context.Context, item domain.Item, result domain.Res
 		e.logger().WarnContext(ctx, "crawl continuation stopped", "work_item_id", item.ID, "facet", item.Kind, "reason", result.CursorWarning)
 	}
 	return nil
+}
+
+func (e *Engine) rememberCommittedObservations(committed bool, item domain.Item, result domain.Result) {
+	if !committed || e.ObservationCache == nil {
+		return
+	}
+	people := append([]catalog.Person(nil), result.People...)
+	people = append(people, contactSubjectPeople(result.Contacts)...)
+	e.ObservationCache.Remember(item.UserID, item.AccountID, people, result.Photos)
 }
 
 func commitProgress(ctx context.Context, work WorkWriter, item domain.Item, result domain.Result) error {

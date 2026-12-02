@@ -481,6 +481,7 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 	healthTimeoutMin, healthTimeoutMax := 1.0, 60.0
 	retentionMin, retentionMax := 7.0, 365.0
 	facetMaxPagesMax, facetPageSizeMax := 10000.0, 50.0
+	batchMax, cacheMax, cacheTTLMax := 500.0, 100000.0, 3600.0
 	completedMin, completedMax, discardedMin, discardedMax := 60.0, 604800.0, 3600.0, 2592000.0
 	contactsMin, contactsMax := 3600.0, 2592000.0
 	want := map[string]struct {
@@ -488,6 +489,9 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 		min   *float64
 		max   *float64
 	}{
+		"catalog.write_batch_size":                {value: "500", min: &minimum, max: &batchMax},
+		"catalog.observation_cache_size":          {value: "20000", min: &zero, max: &cacheMax},
+		"catalog.observation_cache_ttl":           {value: "600", min: &minimum, max: &cacheTTLMax},
 		"max_depth":                               {value: "2", min: &minimum, max: &maximum},
 		"change_check_interval":                   {value: "86400"},
 		"restricted_recheck_interval":             {value: "2592000"},
@@ -539,7 +543,7 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 	}
 	for key, expected := range want {
 		item, ok := got[key]
-		wantOverridable := key != "photo_lane_floor_share" && key != "usable_hourly_quota" && key != "restricted_recheck_interval" && key != "registration_open" && key != "photo_info_enabled" && key != "photo_exif_enabled" && key != "photo_contexts_enabled" && key != "photo_comments_enabled" && key != "photo_favorites_enabled" && !strings.HasPrefix(key, "photo_facet_") && key != "per_key_ready_cap" && key != "node_ready_cap" && key != "media_ready_cap" && key != "ai_ready_cap" && key != "sync_ready_cap" && key != "lease_timeout" && key != "metrics.retention_days" && key != "queue.completed_retention" && key != "queue.discarded_retention" && key != "queue.reclaim_batch_size" && !strings.HasPrefix(key, "ops.") && !strings.HasPrefix(key, "score_") && !strings.HasPrefix(key, "maintenance.")
+		wantOverridable := !strings.HasPrefix(key, "catalog.") && key != "photo_lane_floor_share" && key != "usable_hourly_quota" && key != "restricted_recheck_interval" && key != "registration_open" && key != "photo_info_enabled" && key != "photo_exif_enabled" && key != "photo_contexts_enabled" && key != "photo_comments_enabled" && key != "photo_favorites_enabled" && !strings.HasPrefix(key, "photo_facet_") && key != "per_key_ready_cap" && key != "node_ready_cap" && key != "media_ready_cap" && key != "ai_ready_cap" && key != "sync_ready_cap" && key != "lease_timeout" && key != "metrics.retention_days" && key != "queue.completed_retention" && key != "queue.discarded_retention" && key != "queue.reclaim_batch_size" && !strings.HasPrefix(key, "ops.") && !strings.HasPrefix(key, "score_") && !strings.HasPrefix(key, "maintenance.")
 		if !ok || item.overridable != wantOverridable || !jsonEqual(item.value, expected.value) || !floatPtrEqual(item.minimum, expected.min) || !floatPtrEqual(item.maximum, expected.max) {
 			t.Fatalf("seed %s = value %s overridable %v min %v max %v", key, item.value, item.overridable, item.minimum, item.maximum)
 		}
@@ -573,13 +577,14 @@ func assertSeed(t *testing.T, pool *pgxpool.Pool) {
 		PhotoContextsEnabled:      true,
 		PhotoFacetMaxPages:        200,
 		PhotoFacetPageSize:        50,
-		PerKeyReadyCap:            100,
-		NodeReadyCap:              500,
-		MediaReadyCap:             100,
-		AIReadyCap:                100,
-		SyncReadyCap:              100,
-		LeaseTimeout:              2 * time.Minute,
-		ScoreWeightPlan:           10, ScoreWeightDirectAction: 100, ScoreWeightStarred: 20,
+		CatalogWriteBatchSize:     500, ObservationCacheSize: 20000, ObservationCacheTTL: 10 * time.Minute,
+		PerKeyReadyCap:  100,
+		NodeReadyCap:    500,
+		MediaReadyCap:   100,
+		AIReadyCap:      100,
+		SyncReadyCap:    100,
+		LeaseTimeout:    2 * time.Minute,
+		ScoreWeightPlan: 10, ScoreWeightDirectAction: 100, ScoreWeightStarred: 20,
 		ScoreWeightDepth: 5, ScoreWeightAgeMinutes: 0.1, ScoreAgingBatchSize: 500, QueueReclaimBatchSize: 100,
 		OpsHealthInterval:         time.Minute,
 		OpsHealthStatementTimeout: 5 * time.Second,
