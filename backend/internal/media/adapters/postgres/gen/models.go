@@ -1347,6 +1347,12 @@ type Plan struct {
 	ResourceShare pgtype.Numeric
 }
 
+type QueueCounterState struct {
+	ID           bool
+	Initialized  bool
+	ReconciledAt pgtype.Timestamptz
+}
+
 type QuotaUsage struct {
 	KeyID       int64
 	WindowStart time.Time
@@ -1382,6 +1388,21 @@ type RiverJob struct {
 	Tags         []string
 	UniqueKey    []byte
 	UniqueStates pgtype.Bits
+}
+
+type RiverJobCompletionBucket struct {
+	Queue    string
+	SecondAt time.Time
+	Shard    int16
+	Total    int64
+}
+
+type RiverJobCounter struct {
+	Queue      string
+	State      RiverJobState
+	Shard      int16
+	Total      int64
+	PhotoSizes int64
 }
 
 type RiverLeader struct {
@@ -1489,4 +1510,13 @@ type WorkItem struct {
 	Depth          int
 	Score          float64
 	ScoreUpdatedAt pgtype.Timestamptz
+}
+
+type WorkItemCounter struct {
+	UserID             int64
+	State              string
+	Lane               string
+	Shard              int16
+	Total              int64
+	CredentialFailures int64
 }
