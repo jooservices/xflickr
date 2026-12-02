@@ -5,6 +5,7 @@ import {
   revokeSessions,
   showSignedInAccount,
   updateAndRestoreSharing,
+  updateAndRestoreSharingScreen,
 } from '../suites/profile';
 
 test.use({ storageState: ADMIN_STATE });
@@ -24,5 +25,9 @@ test.describe.serial('profile identity actions on the real stack', () => {
 
   test('updates and restores the sharing choice through the REST resource', async ({ page }) => {
     await updateAndRestoreSharing(page);
+  });
+
+  test('updates and restores the sharing choice on the real screen', async ({ page }) => {
+    await updateAndRestoreSharingScreen(page);
   });
 });

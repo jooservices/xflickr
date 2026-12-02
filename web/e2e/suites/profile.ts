@@ -5,6 +5,9 @@ import { apiRead, apiWrite } from '../steps/api';
 import { expectNoErrorPage, monitor } from '../steps/monitor';
 import {
   clickRevokeOthers,
+  changeSharingOnScreen,
+  expectSharingOnScreen,
+  sharingScreenChoice,
   closeContexts,
   confirmDialog,
   currentMemberStatus,
@@ -22,7 +25,7 @@ import {
   revokeSession,
   submitPasswordChange,
 } from '../steps/profile';
-import { currentOrigin, openPage } from '../steps/session';
+import { currentOrigin, openPage, reloadPage } from '../steps/session';
 
 export async function showSignedInAccount(page: Page): Promise<void> {
   const watch = monitor(page);
@@ -114,4 +117,28 @@ export async function updateAndRestoreSharing(page: Page): Promise<void> {
   }
   await expectNoErrorPage(page, '/profile sharing update');
   watch.expectClean('/profile sharing update');
+}
+
+/** Exercises the Sharing screen against the real API, then restores the original choice. */
+export async function updateAndRestoreSharingScreen(page: Page): Promise<void> {
+  const watch = monitor(page);
+  await openPage(page, '/sharing');
+  const originalEnabled = await sharingScreenChoice(page);
+  const target = !originalEnabled;
+  try {
+    await changeSharingOnScreen(page, target);
+    const response = await apiRead(page, '/api/v1/me/sharing');
+    expect(response.status).toBe(200);
+    expect((response.body as Sharing).data?.enabled).toBe(target);
+    await expectSharingOnScreen(page, target);
+  } finally {
+    const restored = await apiWrite(page, 'PUT', '/api/v1/me/sharing', {
+      enabled: originalEnabled,
+    });
+    expect(restored.status).toBe(200);
+  }
+  await reloadPage(page);
+  await expectSharingOnScreen(page, originalEnabled);
+  await expectNoErrorPage(page, '/sharing');
+  watch.expectClean('/sharing');
 }

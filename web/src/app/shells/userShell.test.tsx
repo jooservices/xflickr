@@ -13,6 +13,17 @@ beforeEach(() => {
   window.localStorage.clear();
   server.use(
     http.get('*/favorites', () => HttpResponse.json({ items: [] })),
+    http.get('*/api/v1/me/sharing', () =>
+      HttpResponse.json({
+        success: true,
+        code: 200,
+        message: 'OK',
+        meta: {},
+        errors: null,
+        trace_id: 'test-trace',
+        data: { enabled: false, changed_at: null, shared_record_count: 0, links: {} },
+      }),
+    ),
     http.get('*/api/v1/me/home', () =>
       HttpResponse.json({
         success: true,
@@ -74,6 +85,8 @@ describe('user shell', () => {
         expect(screen.getByTestId('albums-page')).toBeInTheDocument();
       } else if (item.id === 'contacts') {
         expect(screen.getByTestId('user-contacts-page')).toBeInTheDocument();
+      } else if (item.id === 'sharing') {
+        expect(screen.getByTestId('sharing-page')).toBeInTheDocument();
       } else {
         expect(screen.getByTestId('shell-page')).toBeInTheDocument();
       }

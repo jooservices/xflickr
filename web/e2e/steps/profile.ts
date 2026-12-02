@@ -114,3 +114,23 @@ export async function chooseLanguage(page: Page, language: string): Promise<void
 export async function saveAccount(page: Page): Promise<void> {
   await page.getByTestId('profile-account-save').click();
 }
+
+export async function sharingScreenChoice(page: Page): Promise<boolean> {
+  const toggle = page.getByTestId('sharing-toggle');
+  await expect(toggle).toBeVisible();
+  return toggle.isChecked();
+}
+
+export async function changeSharingOnScreen(page: Page, enabled: boolean): Promise<void> {
+  await page.getByTestId('sharing-toggle').click();
+  if (!enabled) {
+    await expect(page.getByTestId('sharing-off-confirmation')).toBeVisible();
+    await page.getByTestId('sharing-confirm-off').click();
+  }
+  await expect(page.getByTestId('sharing-toggle')).toBeChecked({ checked: enabled });
+}
+
+export async function expectSharingOnScreen(page: Page, enabled: boolean): Promise<void> {
+  await expect(page.getByTestId('sharing-toggle')).toBeChecked({ checked: enabled });
+  await expect(page.getByTestId('sharing-shared-count')).toBeVisible();
+}
