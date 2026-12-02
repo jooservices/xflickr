@@ -115,3 +115,34 @@ export async function updateAndRestoreSharing(page: Page): Promise<void> {
   await expectNoErrorPage(page, '/profile sharing update');
   watch.expectClean('/profile sharing update');
 }
+
+/** Exercises the Sharing screen against the real API, then restores the original choice. */
+export async function updateAndRestoreSharingScreen(page: Page): Promise<void> {
+  const watch = monitor(page);
+  await openPage(page, '/sharing');
+  const toggle = page.getByTestId('sharing-toggle');
+  await expect(toggle).toBeVisible();
+  const originalEnabled = await toggle.isChecked();
+  const target = !originalEnabled;
+  try {
+    await toggle.click();
+    if (!target) {
+      await expect(page.getByTestId('sharing-off-confirmation')).toBeVisible();
+      await page.getByTestId('sharing-confirm-off').click();
+    }
+    await expect(toggle).toBeChecked({ checked: target });
+    const response = await apiRead(page, '/api/v1/me/sharing');
+    expect(response.status).toBe(200);
+    expect((response.body as Sharing).data?.enabled).toBe(target);
+    await expect(page.getByTestId('sharing-shared-count')).toBeVisible();
+  } finally {
+    const restored = await apiWrite(page, 'PUT', '/api/v1/me/sharing', {
+      enabled: originalEnabled,
+    });
+    expect(restored.status).toBe(200);
+  }
+  await page.reload();
+  await expect(toggle).toBeChecked({ checked: originalEnabled });
+  await expectNoErrorPage(page, '/sharing');
+  watch.expectClean('/sharing');
+}
