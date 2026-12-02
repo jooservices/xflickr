@@ -13,6 +13,7 @@ export function SharingPage() {
   const { t } = useI18n();
   const client = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
+  const refreshFailures = useRef(0);
   const [confirmOff, setConfirmOff] = useState(false);
   const [actionError, setActionError] = useState(false);
   const [notice, setNotice] = useState('');
@@ -22,12 +23,18 @@ export function SharingPage() {
   const sharing = useQuery({
     queryKey: KEY,
     queryFn: async ({ signal }) => {
-      const summary = await loadSharing(signal);
-      setCountPending(false);
-      return summary;
+      try {
+        const summary = await loadSharing(signal);
+        refreshFailures.current = 0;
+        setCountPending(false);
+        return summary;
+      } catch (error) {
+        refreshFailures.current += 1;
+        throw error;
+      }
     },
     retry: false,
-    refetchInterval: (query) => Math.min(REFRESH_MS * 2 ** query.state.errorUpdateCount, 120_000),
+    refetchInterval: () => Math.min(REFRESH_MS * 2 ** refreshFailures.current, 120_000),
   });
   const update = useMutation({ mutationFn: saveSharing });
   const skeleton = useLoadingTiming(sharing.isPending, 200);
