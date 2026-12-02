@@ -70,7 +70,7 @@ func newCrawlEngine(pool *pgxpool.Pool, redisClient redisv9.UniversalClient, cfg
 		if repositoryErr != nil {
 			return nil
 		}
-		return &observedCatalog{Repository: repository, conn: conn, settings: settingsService, cache: observationCache}
+		return &observedCatalog{Repository: repository, conn: conn, cache: observationCache}
 	})
 	if err != nil {
 		return nil, err
