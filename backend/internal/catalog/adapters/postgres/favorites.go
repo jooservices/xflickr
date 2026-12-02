@@ -13,14 +13,23 @@ import (
 const favoritesBatchMax = UpsertPeopleBatchMax
 
 const favoriteInsertSQL = `INSERT INTO favorites (person_nsid, photo_id, fave_date, seen_at)
-	VALUES ($1, $2, $3, $4)
-	ON CONFLICT (person_nsid, photo_id) DO NOTHING`
+SELECT person_nsid, photo_id, fave_date, seen_at
+FROM unnest($1::text[], $2::bigint[], $3::timestamptz[], $4::timestamptz[])
+    AS source(person_nsid, photo_id, fave_date, seen_at)
+ORDER BY person_nsid, photo_id
+ON CONFLICT (person_nsid, photo_id) DO NOTHING`
 
-const favoriteUpdateSQL = `UPDATE favorites
-	SET fave_date = $3, seen_at = $4, removed_at = NULL
-	WHERE person_nsid = $1 AND photo_id = $2
-	  AND ((fave_date, seen_at) IS DISTINCT FROM ($3, $4)
-	       OR removed_at IS NOT NULL)`
+const favoriteUpdateSQL = `UPDATE favorites AS target SET
+    fave_date = source.fave_date,
+    seen_at = source.seen_at,
+    removed_at = NULL
+FROM unnest($1::text[], $2::bigint[], $3::timestamptz[], $4::timestamptz[])
+    AS source(person_nsid, photo_id, fave_date, seen_at)
+WHERE target.person_nsid = $5
+  AND target.person_nsid = source.person_nsid
+  AND target.photo_id = source.photo_id
+  AND ((target.fave_date, target.seen_at) IS DISTINCT FROM
+       (source.fave_date, source.seen_at) OR target.removed_at IS NOT NULL)`
 
 // Favorite is a person's Flickr favorite and its reconciliation timestamp.
 type Favorite struct {
@@ -48,19 +57,33 @@ func (r *Repository) UpsertFavoritesBatch(ctx context.Context, favorites []Favor
 		return err
 	}
 	prepared, err := prepareFavorites(favorites)
-	if err != nil {
+	if err != nil || len(prepared) == 0 {
 		return err
 	}
-	if len(prepared) == 0 {
-		return nil
+	for start := 0; start < len(prepared); {
+		end := start + 1
+		for end < len(prepared) && prepared[end].PersonNSID == prepared[start].PersonNSID {
+			end++
+		}
+		if err := forEachChunk(prepared[start:end], r.writeBatchSize, func(chunk []Favorite) error { return r.writeFavoriteChunk(ctx, chunk) }); err != nil {
+			return err
+		}
+		start = end
+	}
+	return nil
+}
+
+func (r *Repository) writeFavoriteChunk(ctx context.Context, chunk []Favorite) error {
+	people := make([]string, len(chunk))
+	photos := make([]int64, len(chunk))
+	dates := make([]time.Time, len(chunk))
+	seen := make([]time.Time, len(chunk))
+	for i, favorite := range chunk {
+		people[i], photos[i], dates[i], seen[i] = favorite.PersonNSID, favorite.PhotoID, favorite.FaveDate, favorite.SeenAt
 	}
 	batch := &pgx.Batch{}
-	for _, favorite := range prepared {
-		batch.Queue(favoriteInsertSQL, favorite.PersonNSID, favorite.PhotoID, favorite.FaveDate, favorite.SeenAt)
-	}
-	for _, favorite := range prepared {
-		batch.Queue(favoriteUpdateSQL, favorite.PersonNSID, favorite.PhotoID, favorite.FaveDate, favorite.SeenAt)
-	}
+	batch.Queue(favoriteInsertSQL, people, photos, dates, seen)
+	batch.Queue(favoriteUpdateSQL, people, photos, dates, seen, people[0])
 	return executeBatch(ctx, r.db, batch, "favorites")
 }
 

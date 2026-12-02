@@ -11,6 +11,7 @@ import (
 
 	catalog "github.com/jooservices/xflickr/internal/catalog/domain"
 	"github.com/jooservices/xflickr/internal/crawl/domain"
+	settingsdomain "github.com/jooservices/xflickr/internal/settings/domain"
 )
 
 var (
@@ -67,7 +68,7 @@ type RequestResolver interface {
 
 // ScopedCatalogWriter binds transactional catalog writes to actual call provenance.
 type ScopedCatalogWriter interface {
-	ForObserver(context.Context, int64, int64) (CatalogWriter, error)
+	ForObserver(context.Context, int64, int64, settingsdomain.Effective) (CatalogWriter, error)
 }
 
 // QuotaWaitRecorder records a denied permit without counting an upstream call.
@@ -202,20 +203,25 @@ type ProgressNotifier interface {
 }
 
 // Engine runs work items for every registered facet: one task is one API page.
+type CommittedObservationCache interface {
+	Remember(userID, accountID int64, people []catalog.Person, photos []catalog.Photo)
+}
+
 type Engine struct {
-	States   EntityStates
-	Registry *Registry
-	Store    Store
-	Units    UnitOfWork
-	Keys     KeyChooser
-	Governor Governor
-	Flickr   Flickr
-	Health   NodeHealth
-	Progress ProgressNotifier
-	Settings EffectiveSettings
-	Timing   Timing
-	Logger   *slog.Logger
-	Now      func() time.Time
+	ObservationCache CommittedObservationCache
+	States           EntityStates
+	Registry         *Registry
+	Store            Store
+	Units            UnitOfWork
+	Keys             KeyChooser
+	Governor         Governor
+	Flickr           Flickr
+	Health           NodeHealth
+	Progress         ProgressNotifier
+	Settings         EffectiveSettings
+	Timing           Timing
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 
 // ParseJobArgs reads the work item id from the scheduler's job arguments.
@@ -415,17 +421,19 @@ func (e *Engine) fail(ctx context.Context, item domain.Item, keyID int64, cause 
 // of work. A page whose item moved on (finished, advanced or reclaimed) is
 // skipped, so running a page twice changes nothing.
 func (e *Engine) commit(ctx context.Context, item domain.Item, result domain.Result) error {
-	maxDepth := 0
-	if len(result.Discoveries) > 0 && item.UserID > 0 && item.Kind != domain.FacetContacts {
-		effective, err := e.Settings.Effective(ctx, item.UserID)
+	var effective settingsdomain.Effective
+	if item.UserID > 0 {
+		var err error
+		effective, err = e.Settings.Effective(ctx, item.UserID)
 		if err != nil {
-			return fmt.Errorf("crawl: load max depth for user %d: %w", item.UserID, err)
+			return fmt.Errorf("crawl: load effective settings for user %d: %w", item.UserID, err)
 		}
-		maxDepth = effective.MaxDepth
 	}
 	committed := false
 	staleContactsScan := false
 	err := e.Units.Do(ctx, func(w Writers) error {
+		committed = false
+		staleContactsScan = false
 		current, err := w.Work.Lock(ctx, item.ID)
 		if err != nil {
 			return err
@@ -446,7 +454,7 @@ func (e *Engine) commit(ctx context.Context, item domain.Item, result domain.Res
 				return nil
 			}
 		}
-		if err := e.write(ctx, w, item, result, maxDepth); err != nil {
+		if err := e.write(ctx, w, item, result, effective); err != nil {
 			return err
 		}
 		if err := commitProgress(ctx, w.Work, item, result); err != nil {
@@ -458,6 +466,7 @@ func (e *Engine) commit(ctx context.Context, item domain.Item, result domain.Res
 	if err != nil {
 		return err
 	}
+	e.rememberCommittedObservations(committed, item, result)
 	if staleContactsScan {
 		return e.Store.FinishStaleContactsScan(ctx, item.ID)
 	}
@@ -465,6 +474,15 @@ func (e *Engine) commit(ctx context.Context, item domain.Item, result domain.Res
 		e.logger().WarnContext(ctx, "crawl continuation stopped", "work_item_id", item.ID, "facet", item.Kind, "reason", result.CursorWarning)
 	}
 	return nil
+}
+
+func (e *Engine) rememberCommittedObservations(committed bool, item domain.Item, result domain.Result) {
+	if !committed || e.ObservationCache == nil {
+		return
+	}
+	people := append([]catalog.Person(nil), result.People...)
+	people = append(people, contactSubjectPeople(result.Contacts)...)
+	e.ObservationCache.Remember(item.UserID, item.AccountID, people, result.Photos)
 }
 
 func commitProgress(ctx context.Context, work WorkWriter, item domain.Item, result domain.Result) error {
@@ -490,9 +508,9 @@ func sameCursor(left, right domain.Cursor) bool {
 	return true
 }
 
-func (e *Engine) write(ctx context.Context, w Writers, item domain.Item, result domain.Result, maxDepth int) error {
+func (e *Engine) write(ctx context.Context, w Writers, item domain.Item, result domain.Result, effective settingsdomain.Effective) error {
 	if scoped, ok := w.Catalog.(ScopedCatalogWriter); ok {
-		writer, err := scoped.ForObserver(ctx, item.UserID, item.AccountID)
+		writer, err := scoped.ForObserver(ctx, item.UserID, item.AccountID, effective)
 		if err != nil {
 			return err
 		}
@@ -505,6 +523,16 @@ func (e *Engine) write(ctx context.Context, w Writers, item domain.Item, result 
 	if err := writeCatalog(ctx, w.Catalog, pageWriter, result); err != nil {
 		return err
 	}
+	if err := e.writePageEffects(ctx, w, item, result, effective.MaxDepth); err != nil {
+		return err
+	}
+	if len(result.People) > 0 {
+		return pageWriter.RefreshPeople(ctx, result.People)
+	}
+	return nil
+}
+
+func (e *Engine) writePageEffects(ctx context.Context, w Writers, item domain.Item, result domain.Result, maxDepth int) error {
 	if err := e.completeContactsReconciliation(ctx, w, item, result); err != nil {
 		return err
 	}
@@ -523,13 +551,7 @@ func (e *Engine) write(ctx context.Context, w Writers, item domain.Item, result 
 	} else if err := e.discover(ctx, w, item, result.Discoveries, maxDepth); err != nil {
 		return err
 	}
-	if err := e.enqueuePageWork(ctx, w, item, result.Work); err != nil {
-		return err
-	}
-	if len(result.People) > 0 {
-		return pageWriter.RefreshPeople(ctx, result.People)
-	}
-	return nil
+	return e.enqueuePageWork(ctx, w, item, result.Work)
 }
 
 func (e *Engine) completeReconciliation(ctx context.Context, writers Writers, item domain.Item, result domain.Result) error {

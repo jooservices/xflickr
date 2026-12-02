@@ -14,6 +14,7 @@ import (
 
 	accountsdomain "github.com/jooservices/xflickr/internal/accounts/domain"
 	catalogpostgres "github.com/jooservices/xflickr/internal/catalog/adapters/postgres"
+	"github.com/jooservices/xflickr/internal/catalog/adapters/postgres/observations"
 	crawlpostgres "github.com/jooservices/xflickr/internal/crawl/adapters/postgres"
 	crawlapp "github.com/jooservices/xflickr/internal/crawl/app"
 	crawldomain "github.com/jooservices/xflickr/internal/crawl/domain"
@@ -58,17 +59,19 @@ func newCrawlEngine(pool *pgxpool.Pool, redisClient redisv9.UniversalClient, cfg
 	if err != nil {
 		return nil, err
 	}
+	settingsRepository, err := settingspostgres.New(pool)
+	if err != nil {
+		return nil, err
+	}
+	settingsService := settingsapp.New(settingsRepository)
+	observationCache := observations.NewCache()
 	store, err := crawlpostgres.NewEngine(pool, func(conn crawlpostgres.Conn) crawlapp.CatalogWriter {
 		repository, repositoryErr := catalogpostgres.New(conn)
 		if repositoryErr != nil {
 			return nil
 		}
-		return &observedCatalog{Repository: repository, conn: conn}
+		return &observedCatalog{Repository: repository, conn: conn, cache: observationCache}
 	})
-	if err != nil {
-		return nil, err
-	}
-	settingsRepository, err := settingspostgres.New(pool)
 	if err != nil {
 		return nil, err
 	}
@@ -83,15 +86,16 @@ func newCrawlEngine(pool *pgxpool.Pool, redisClient redisv9.UniversalClient, cfg
 		return nil, err
 	}
 	return &crawlapp.Engine{
-		States:   crawlpostgres.EntityStates{DB: pool},
-		Registry: registry,
-		Store:    store,
-		Units:    store,
-		Keys:     crawlKeys{pool: quotaapp.KeyPool{Interests: personInterests{pool: pool}, Keys: usableKeys{pool: pool}, Quota: governor}},
-		Governor: crawlGovernor{governor: governor},
-		Flickr:   &crawlFlickr{pool: pool, client: flickr, ring: ring, nodeID: nodeID(cfg)},
-		Settings: settingsapp.New(settingsRepository),
-		Logger:   slog.Default(),
+		States:           crawlpostgres.EntityStates{DB: pool},
+		Registry:         registry,
+		Store:            store,
+		Units:            store,
+		Keys:             crawlKeys{pool: quotaapp.KeyPool{Interests: personInterests{pool: pool}, Keys: usableKeys{pool: pool}, Quota: governor}},
+		Governor:         crawlGovernor{governor: governor},
+		Flickr:           &crawlFlickr{pool: pool, client: flickr, ring: ring, nodeID: nodeID(cfg)},
+		Settings:         settingsService,
+		ObservationCache: observationCache,
+		Logger:           slog.Default(),
 	}, nil
 }
 

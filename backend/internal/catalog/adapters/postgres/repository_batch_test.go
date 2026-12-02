@@ -210,18 +210,16 @@ func TestFavoritesBatchRejectsInvalidBeforeWrite(t *testing.T) {
 		tooMany[i] = valid
 		tooMany[i].PhotoID = int64(i + 1)
 	}
-	maximum := append([]Favorite(nil), tooMany[:favoritesBatchMax]...)
 	cases := []struct {
 		name           string
 		favorites      []Favorite
 		wantError      bool
-		wantBatch      int
 		wantStatements int
 	}{
 		{name: "empty"},
 		{name: "invalid after valid", favorites: []Favorite{valid, {PersonNSID: "person", PhotoID: 2}}, wantError: true},
 		{name: "over maximum", favorites: tooMany, wantError: true},
-		{name: "maximum", favorites: maximum, wantBatch: 1, wantStatements: favoritesBatchMax * 2},
+		{name: "maximum", favorites: tooMany[:favoritesBatchMax], wantStatements: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -232,42 +230,40 @@ func TestFavoritesBatchRejectsInvalidBeforeWrite(t *testing.T) {
 			}
 			err = repository.UpsertFavoritesBatch(t.Context(), tc.favorites)
 			if (err != nil) != tc.wantError {
-				t.Fatalf("UpsertFavoritesBatch error = %v, wantError %t", err, tc.wantError)
+				t.Fatalf("UpsertFavoritesBatch error=%v, wantError %t", err, tc.wantError)
 			}
-			if db.batchCalls != tc.wantBatch || db.batch.index != tc.wantStatements {
-				t.Fatalf("SendBatch calls=%d statements=%d, want %d calls and %d statements", db.batchCalls, db.batch.index, tc.wantBatch, tc.wantStatements)
+			if db.execCalls != 0 || db.batchCalls != tc.wantStatements {
+				t.Fatalf("Exec=%d, SendBatch=%d; want 0, %d", db.execCalls, db.batchCalls, tc.wantStatements)
 			}
 		})
 	}
 }
 
 func TestFavoritesBatchPropagatesErrors(t *testing.T) {
-	batchError := errors.New("favorite batch failed")
-	favorite := Favorite{PersonNSID: "person", PhotoID: 1, FaveDate: time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)}
-	cases := []struct {
+	writeError := errors.New("favorite write failed")
+	now := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
+	favorites := []Favorite{{PersonNSID: "person", PhotoID: 1, FaveDate: now}, {PersonNSID: "person", PhotoID: 2, FaveDate: now}}
+	for _, tc := range []struct {
 		name      string
 		errs      []error
-		wantExecs int
+		wantCalls int
 	}{
-		{name: "insert phase", errs: []error{batchError}, wantExecs: 1},
-		{name: "update phase", errs: []error{nil, batchError}, wantExecs: 2},
-	}
-	for _, tc := range cases {
+		{name: "first chunk", errs: []error{writeError}, wantCalls: 1},
+		{name: "second chunk", errs: []error{nil, nil, writeError}, wantCalls: 2},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := &repositoryTestDB{batch: &repositoryTestBatch{errs: tc.errs}}
 			repository, err := New(db)
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = repository.UpsertFavoritesBatch(t.Context(), []Favorite{favorite})
-			if !errors.Is(err, batchError) {
-				t.Fatalf("UpsertFavoritesBatch error = %v, want wrapped batch error", err)
+			repository, err = repository.WithWriteBatchSize(1)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if db.batch.index != tc.wantExecs {
-				t.Fatalf("batch statements executed = %d, want %d", db.batch.index, tc.wantExecs)
-			}
-			if db.batchCalls != 1 {
-				t.Fatalf("SendBatch calls = %d, want 1", db.batchCalls)
+			err = repository.UpsertFavoritesBatch(t.Context(), favorites)
+			if !errors.Is(err, writeError) || db.batchCalls != tc.wantCalls {
+				t.Fatalf("error=%v, calls=%d; want %v, %d", err, db.batchCalls, writeError, tc.wantCalls)
 			}
 		})
 	}

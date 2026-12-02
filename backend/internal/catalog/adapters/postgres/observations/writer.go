@@ -25,7 +25,11 @@ type execer interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
-type observer struct{ db execer }
+type observer struct {
+	db        execer
+	chunkSize int
+	cache     *Cache
+}
 
 // observationChunkMax bounds the ids sent in one set-based statement.
 const observationChunkMax = 500
@@ -66,13 +70,13 @@ func (o observer) ObserveMany(ctx context.Context, facts []app.Observation) erro
 			seen[scope] = map[string]bool{}
 			scopes = append(scopes, scope)
 		}
-		if !seen[scope][fact.RecordID] {
+		if !seen[scope][fact.RecordID] && !o.cache.Has(fact) {
 			seen[scope][fact.RecordID] = true
 			ids[scope] = append(ids[scope], fact.RecordID)
 		}
 	}
 	for _, scope := range scopes {
-		err := basepostgres.ForEachChunk(ids[scope], observationChunkMax, func(chunk []string) error {
+		err := basepostgres.ForEachChunk(ids[scope], o.batchSize(), func(chunk []string) error {
 			_, err := o.db.Exec(ctx, `INSERT INTO observations (user_id, flickr_account_id, record_kind, record_id) SELECT $1, $2, $3, id FROM unnest($4::text[]) AS ids(id) ON CONFLICT DO NOTHING`, scope.userID, scope.accountID, scope.kind, chunk)
 			return err
 		})
@@ -81,6 +85,13 @@ func (o observer) ObserveMany(ctx context.Context, facts []app.Observation) erro
 		}
 	}
 	return nil
+}
+
+func (o observer) batchSize() int {
+	if o.chunkSize < 1 || o.chunkSize > observationChunkMax {
+		return observationChunkMax
+	}
+	return o.chunkSize
 }
 
 // Writer performs user-scoped catalog upserts through the supplied database
@@ -93,8 +104,15 @@ type Writer struct {
 }
 
 func New(database gen.DBTX, userID, accountID int64) (*Writer, error) {
+	return NewWithConfig(database, userID, accountID, observationChunkMax, nil)
+}
+
+func NewWithConfig(database gen.DBTX, userID, accountID int64, batchSize int, cache *Cache) (*Writer, error) {
 	if database == nil {
 		return nil, errors.New("catalog: observation database is required")
+	}
+	if batchSize < 1 || batchSize > observationChunkMax {
+		return nil, errors.New("catalog: observation batch size must be between 1 and 500")
 	}
 	if userID <= 0 || accountID <= 0 {
 		return nil, errors.New("catalog: observation user and account are required")
@@ -103,7 +121,7 @@ func New(database gen.DBTX, userID, accountID int64) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newWriter(userID, accountID, repository, observer{db: database}), nil
+	return newWriter(userID, accountID, repository, observer{db: database, chunkSize: batchSize, cache: cache}), nil
 }
 
 func newWriter(userID, accountID int64, repository upserter, observer app.Observer) *Writer {

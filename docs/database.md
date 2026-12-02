@@ -21,6 +21,15 @@ Sizes are approximate per partition × 16 partitions unless noted.
 The observations lookup index is pending deployment and has no production size
 or scan data yet; measure it after rollout.
 
+Favorites write at most `catalog.write_batch_size` rows per person and chunk
+(default 500, maximum 500). Each chunk sends two set-based statements in one
+pgx batch: insert missing rows and update only changed rows. This keeps a
+no-change favorite from waiting on a row lock. `seen_at` is refreshed on every
+sighting so full-scan reconciliation does not remove a present favorite.
+The observation insert uses the same configured chunk limit, and committed IDs
+may be skipped by the bounded process cache described in
+[crawl-observations.md](crawl-observations.md).
+
 | Index | Table | Size (approx.) | Scans (2026-11-02..09) | Queries that use it | Decision |
 | --- | --- | --- | --- | --- | --- |
 | `photos_pkey` | photos | PK | n/a | lookups by `id` (`photos.go`, downloads) | keep (primary key) |

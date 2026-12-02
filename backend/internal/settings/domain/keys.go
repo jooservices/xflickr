@@ -33,6 +33,9 @@ const (
 	PhotoFavoritesEnabled     Key = "photo_favorites_enabled"
 	PhotoFacetMaxPages        Key = "photo_facet_max_pages"
 	PhotoFacetPageSize        Key = "photo_facet_page_size"
+	CatalogWriteBatchSize     Key = "catalog.write_batch_size"
+	ObservationCacheSize      Key = "catalog.observation_cache_size"
+	ObservationCacheTTL       Key = "catalog.observation_cache_ttl"
 	RegistrationOpen          Key = "registration_open"
 	PerKeyReadyCap            Key = "per_key_ready_cap"
 	NodeReadyCap              Key = "node_ready_cap"
@@ -107,6 +110,9 @@ var schemas = map[Key]JSONSchema{
 	PhotoFavoritesEnabled:     {Type: "boolean"},
 	PhotoFacetMaxPages:        {Type: "integer", Minimum: minOne, Maximum: floatPointer(MaxPhotoFacetMaxPages)},
 	PhotoFacetPageSize:        {Type: "integer", Minimum: minOne, Maximum: floatPointer(MaxPhotoFacetPageSize)},
+	CatalogWriteBatchSize:     {Type: "integer", Minimum: minOne, Maximum: floatPointer(500)},
+	ObservationCacheSize:      {Type: "integer", Minimum: minZero, Maximum: floatPointer(100000)},
+	ObservationCacheTTL:       {Type: "integer", Minimum: minOne, Maximum: floatPointer(3600)},
 	RegistrationOpen:          {Type: "boolean"},
 	PerKeyReadyCap:            {Type: "integer", Minimum: minZero},
 	NodeReadyCap:              {Type: "integer", Minimum: minZero},
@@ -163,6 +169,9 @@ func Keys() []Key {
 		PhotoFavoritesEnabled,
 		PhotoFacetMaxPages,
 		PhotoFacetPageSize,
+		CatalogWriteBatchSize,
+		ObservationCacheSize,
+		ObservationCacheTTL,
 		RegistrationOpen,
 		PerKeyReadyCap,
 		NodeReadyCap,

@@ -196,7 +196,7 @@ func TestFavoritesBatchRollbackOnError(t *testing.T) {
 	assertNoFavorites(t, ctx, pool, person, []int64{ids[0]})
 }
 
-func TestFavoritesUpdatePlanUsesPrimaryKey(t *testing.T) {
+func TestFavoritesUpsertPlanUsesPrimaryKey(t *testing.T) {
 	ctx, pool, repository, person, ids, now := openFavoritesFixture(t, favoritesBatchMax*2)
 	favorites := make([]Favorite, len(ids))
 	for i, id := range ids {
@@ -211,7 +211,7 @@ func TestFavoritesUpdatePlanUsesPrimaryKey(t *testing.T) {
 	newFaveDate := now.Add(time.Hour)
 	newSeenAt := now.Add(2 * time.Hour)
 	var raw []byte
-	if err := pool.QueryRow(ctx, `EXPLAIN (FORMAT JSON) `+favoriteUpdateSQL, person, ids[0], newFaveDate, newSeenAt).Scan(&raw); err != nil {
+	if err := pool.QueryRow(ctx, `EXPLAIN (FORMAT JSON) `+favoriteUpdateSQL, []string{person}, []int64{ids[0]}, []time.Time{newFaveDate}, []time.Time{newSeenAt}, person).Scan(&raw); err != nil {
 		t.Fatalf("explain favorite update: %v", err)
 	}
 	var plan any
@@ -220,10 +220,10 @@ func TestFavoritesUpdatePlanUsesPrimaryKey(t *testing.T) {
 	}
 	hasSeqScan, indexNames := inspectFavoriteUpdatePlan(plan)
 	if hasSeqScan {
-		t.Fatal("favorite update plan contains a Seq Scan or Parallel Seq Scan")
+		t.Fatalf("favorite update plan contains a Seq Scan or Parallel Seq Scan: %s", raw)
 	}
 	for _, name := range indexNames {
-		if strings.HasPrefix(name, "favorites_p") && strings.HasSuffix(name, "_pkey") {
+		if name == "favorites_pkey" || (strings.HasPrefix(name, "favorites_p") && strings.HasSuffix(name, "_pkey")) {
 			return
 		}
 	}
@@ -360,6 +360,13 @@ func inspectFavoriteUpdatePlan(value any) (bool, []string) {
 		}
 		if indexName, ok := node["Index Name"].(string); ok {
 			indexes = append(indexes, indexName)
+		}
+		if arbiters, ok := node["Conflict Arbiter Indexes"].([]any); ok {
+			for _, arbiter := range arbiters {
+				if name, ok := arbiter.(string); ok {
+					indexes = append(indexes, name)
+				}
+			}
 		}
 		for _, child := range node {
 			childSeqScan, childIndexes := inspectFavoriteUpdatePlan(child)

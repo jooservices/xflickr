@@ -11,13 +11,15 @@ import (
 	crawlapp "github.com/jooservices/xflickr/internal/crawl/app"
 	"github.com/jooservices/xflickr/internal/platform/config"
 	"github.com/jooservices/xflickr/internal/platform/db"
+	settingsdomain "github.com/jooservices/xflickr/internal/settings/domain"
 )
 
 // observedCatalog binds only people/photo upserts; the remaining catalog methods
 // keep using the same transaction through the embedded repository.
 type observedCatalog struct {
 	*catalogpostgres.Repository
-	conn crawlpostgres.Conn
+	conn  crawlpostgres.Conn
+	cache *observations.Cache
 }
 
 type scopedCatalog struct {
@@ -41,12 +43,20 @@ func (s scopedCatalog) UpsertPhotos(ctx context.Context, values []catalogdomain.
 	return s.Writer.UpsertPhotos(ctx, values)
 }
 
-func (w *observedCatalog) ForObserver(_ context.Context, userID, accountID int64) (crawlapp.CatalogWriter, error) {
-	writer, err := observations.New(w.conn, userID, accountID)
+func (w *observedCatalog) ForObserver(_ context.Context, userID, accountID int64, effective settingsdomain.Effective) (crawlapp.CatalogWriter, error) {
+	if userID <= 0 || accountID <= 0 {
+		return nil, fmt.Errorf("crawl: observation user and account are required")
+	}
+	w.cache.Configure(effective.ObservationCacheSize, effective.ObservationCacheTTL)
+	repository, err := w.WithWriteBatchSize(effective.CatalogWriteBatchSize)
 	if err != nil {
 		return nil, err
 	}
-	return scopedCatalog{Repository: w.Repository, Writer: writer}, nil
+	writer, err := observations.NewWithConfig(w.conn, userID, accountID, effective.CatalogWriteBatchSize, w.cache)
+	if err != nil {
+		return nil, err
+	}
+	return scopedCatalog{Repository: repository, Writer: writer}, nil
 }
 
 // Resolve chooses only the work user's account, even when the shared key pool

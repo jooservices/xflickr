@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -14,12 +15,13 @@ import (
 	catalogdomain "github.com/jooservices/xflickr/internal/catalog/domain"
 	crawlpostgres "github.com/jooservices/xflickr/internal/crawl/adapters/postgres"
 	crawlapp "github.com/jooservices/xflickr/internal/crawl/app"
+	settingsdomain "github.com/jooservices/xflickr/internal/settings/domain"
 )
 
 func TestObservedCatalogRejectsMissingAttribution(t *testing.T) {
 	writer := &observedCatalog{}
 	for _, scope := range [][2]int64{{0, 1}, {1, 0}} {
-		if _, err := writer.ForObserver(context.Background(), scope[0], scope[1]); err == nil {
+		if _, err := writer.ForObserver(context.Background(), scope[0], scope[1], settingsdomain.Effective{}); err == nil {
 			t.Fatal("missing provenance accepted")
 		}
 	}
@@ -86,7 +88,7 @@ func TestObservedCatalogBindsTransactionalWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scoped, err := (&observedCatalog{Repository: repo, conn: conn}).ForObserver(t.Context(), 1, 2)
+	scoped, err := (&observedCatalog{Repository: repo, conn: conn, cache: observations.NewCache()}).ForObserver(t.Context(), 1, 2, settingsdomain.Effective{CatalogWriteBatchSize: 500, ObservationCacheSize: 20000, ObservationCacheTTL: 10 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}

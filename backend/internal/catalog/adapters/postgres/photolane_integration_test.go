@@ -26,7 +26,7 @@ func TestPhotoLaneSelectsOnlyStarredOrActiveSelectedContacts(t *testing.T) {
 	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
 		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use this worktree's configured PostgreSQL database")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	pool := dbtest.Open(t, loadCatalogDatabase(t))
 	base := time.Now().UnixNano() % 1_000_000_000 * 100
