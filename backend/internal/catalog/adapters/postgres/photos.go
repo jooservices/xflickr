@@ -141,6 +141,60 @@ func (r *Repository) UpsertPhotos(ctx context.Context, photos []domain.Photo) er
 	return executeBatch(ctx, r.db, batch, "photos")
 }
 
+// RefreshReconciledPhotos confirms owner photos found by a full scan. The scan
+// checkpoint is the exact boundary used by reconciliation to detect removals.
+// Locking IDs in order avoids reversed overlapping scans waiting on each other.
+func (r *Repository) RefreshReconciledPhotos(ctx context.Context, person string, photoIDs []int64, scannedAt time.Time) error {
+	if !validReconciledPhotoScope(ctx, r, person, scannedAt) {
+		return errors.New("catalog: reconciled photo scope and checkpoint are required")
+	}
+	ids, err := sortedReconciledPhotoIDs(photoIDs)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	batchSize := r.writeBatchSize
+	if batchSize < 1 || batchSize > UpsertPeopleBatchMax {
+		batchSize = UpsertPeopleBatchMax
+	}
+	for start := 0; start < len(ids); start += batchSize {
+		end := min(start+batchSize, len(ids))
+		if _, err := r.db.Exec(ctx, refreshReconciledPhotosSQL, person, ids[start:end], scannedAt); err != nil {
+			return fmt.Errorf("catalog: confirm reconciled photos: %w", err)
+		}
+	}
+	return nil
+}
+
+func validReconciledPhotoScope(ctx context.Context, r *Repository, person string, scannedAt time.Time) bool {
+	return r != nil && r.db != nil && ctx != nil && person != "" && !scannedAt.IsZero()
+}
+
+func sortedReconciledPhotoIDs(photoIDs []int64) ([]int64, error) {
+	ids := append([]int64(nil), photoIDs...)
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, errors.New("catalog: reconciled photo id must be positive")
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	unique := ids[:0]
+	for _, id := range ids {
+		if len(unique) == 0 || unique[len(unique)-1] != id {
+			unique = append(unique, id)
+		}
+	}
+	return unique, nil
+}
+
+const refreshReconciledPhotosSQL = `WITH present AS MATERIALIZED (
+    SELECT id FROM photos
+    WHERE owner_nsid = $1 AND id = ANY($2::bigint[])
+      AND (last_seen_at IS NULL OR last_seen_at < $3)
+    ORDER BY id FOR UPDATE
+)
+UPDATE photos p SET last_seen_at = $3
+FROM present WHERE p.id = present.id`
+
 // orderPhotoParams sorts photos by id and keeps the last payload of a duplicate id, so every writer
 // locks rows in the same order and one batch never touches a row twice.
 func orderPhotoParams(params []gen.UpsertPhotoParams) []gen.UpsertPhotoParams {

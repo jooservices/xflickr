@@ -153,6 +153,11 @@ type peoplePageWriter interface {
 	RefreshPeople(ctx context.Context, people []catalog.Person) error
 }
 
+// reconcilePhotoWriter confirms photos present in a full owner scan.
+type reconcilePhotoWriter interface {
+	RefreshReconciledPhotos(ctx context.Context, person string, photoIDs []int64, scannedAt time.Time) error
+}
+
 // InterestWriter records interests inside the commit transaction.
 type InterestWriter interface {
 	// ConnectedUsersForAccount lists active users connected to this Flickr NSID.
@@ -526,10 +531,31 @@ func (e *Engine) write(ctx context.Context, w Writers, item domain.Item, result 
 	if err := e.writePageEffects(ctx, w, item, result, effective.MaxDepth); err != nil {
 		return err
 	}
+	if err := refreshReconciledPhotos(ctx, w.Catalog, item, result.Photos); err != nil {
+		return err
+	}
 	if len(result.People) > 0 {
 		return pageWriter.RefreshPeople(ctx, result.People)
 	}
 	return nil
+}
+
+// refreshReconciledPhotos runs late in the page transaction, after the normal
+// upsert. The hourly no-op gate is safe for ordinary crawls, but a full scan
+// must confirm every present owner photo at its scan checkpoint.
+func refreshReconciledPhotos(ctx context.Context, catalogWriter CatalogWriter, item domain.Item, photos []catalog.Photo) error {
+	if item.Kind != "reconcile" || item.Cursor.Method != "flickr.people.getPhotos" || len(photos) == 0 {
+		return nil
+	}
+	writer, ok := catalogWriter.(reconcilePhotoWriter)
+	if !ok || item.Subject == "" || item.Cursor.CheckpointAt <= 0 {
+		return errors.New("crawl: reconciled photo writer and scan checkpoint are required")
+	}
+	ids := make([]int64, len(photos))
+	for i, photo := range photos {
+		ids[i] = photo.ID
+	}
+	return writer.RefreshReconciledPhotos(ctx, item.Subject, ids, time.Unix(item.Cursor.CheckpointAt, 0).UTC())
 }
 
 func (e *Engine) writePageEffects(ctx context.Context, w Writers, item domain.Item, result domain.Result, maxDepth int) error {

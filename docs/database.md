@@ -467,6 +467,33 @@ tombstoned and stale rows are updated; two writers with overlapping reversed bat
 the UPDATE plan is an Index Scan on the partition primary key without a Seq Scan. WAL and `n_tup_upd`
 on production must be re-measured after deploy (not measured here).
 
+A full owner reconciliation has a stricter presence rule than ordinary crawling:
+`reconcileTx.Complete` treats `last_seen_at < scan_checkpoint` as missing. A
+photo seen during that scan must therefore have `last_seen_at` advanced to the
+checkpoint even if its content is unchanged and the previous timestamp is less
+than one hour old. The crawl page confirms only its present owner photo IDs
+late in the same transaction. Ordinary re-crawls retain the one-hour no-op
+rule. Favorites still refresh `seen_at` on every sighting because the same
+checkpoint rule determines removed relationships.
+
+Reproducible worktree measurement (`XFLICKR_INTEGRATION_TEST=1
+XFLICKR_MEASURE_TEST=1 go test -p 1 ./internal/catalog/adapters/postgres
+-run '^TestMeasurePhotos100k$' -v -count=1 -timeout 20m`), using 100,000
+already stored, unchanged photos:
+
+| Phase | `n_tup_upd` delta | WAL bytes | Measured operation |
+| --- | ---: | ---: | --- |
+| Legacy-like unconditional refresh | 100,000 | 111,953,328 | One bulk `UPDATE` to model the old repeated row rewrite |
+| Ordinary re-crawl with current writer | 0 | 418,272 | 200 batches of 500 photos; 200,000 SQL statements in 200 client calls |
+| Full reconciliation confirmation | 100,000 | 106,686,800 | Confirm present photos against the scan checkpoint |
+
+These are measurements on `wt_jooxf_527`, not a production benchmark. The
+baseline models the old row rewrite but is not the old per-row upsert; wall
+clock times are therefore not directly comparable. WAL is read from a
+server-wide LSN and can include other local activity. A full reconciliation
+still writes present rows when their timestamp predates the checkpoint; that
+cost is necessary for correct missing-item detection with this schema.
+
 ## Active backlog age index (JOOXF-496 slice 1)
 
 The existing `Store.AdminQueue` query is unchanged:

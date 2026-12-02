@@ -791,18 +791,34 @@ func TestReconcileTombstonesOnlySafeMissingRowsAndPublishesVisibilityChanges(t *
 		t.Fatalf("reconcile completion timestamp=%s err=%v", reconciledAt, err)
 	}
 
+	ownerCheckpoint := time.Now().UTC().Truncate(time.Second)
+	if _, err := pool.Exec(ctx, `UPDATE photos SET last_seen_at=$2 WHERE id=$1`, photoIDs[0], ownerCheckpoint.Add(-30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	ownerCursor, err := json.Marshal(domain.Cursor{Page: 1, Method: "flickr.people.getPhotos", CheckpointAt: ownerCheckpoint.Unix(), Params: map[string]string{"user_id": person, "per_page": "500", "extras": app.ReconcilePhotoExtras}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var ownerItemID int64
-	if err := pool.QueryRow(ctx, `INSERT INTO work_items(kind,subject_key,user_id,state,depth,cursor) VALUES('reconcile',$1,$2,'ready',0,$3) RETURNING id`, person, ownerUserID, cursor).Scan(&ownerItemID); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO work_items(kind,subject_key,user_id,state,depth,cursor) VALUES('reconcile',$1,$2,'ready',0,$3) RETURNING id`, person, ownerUserID, ownerCursor).Scan(&ownerItemID); err != nil {
 		t.Fatal(err)
 	}
 	if err := engine.Handle(ctx, ownerItemID); err != nil {
 		t.Fatalf("owner photo reconciliation page: %v", err)
+	}
+	var confirmedAt time.Time
+	if err := pool.QueryRow(ctx, `SELECT last_seen_at FROM photos WHERE id=$1`, photoIDs[0]).Scan(&confirmedAt); err != nil || !confirmedAt.Equal(ownerCheckpoint) {
+		t.Fatalf("present unchanged photo was not confirmed at checkpoint: seen=%s checkpoint=%s err=%v", confirmedAt, ownerCheckpoint, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE work_items SET state='ready' WHERE id=$1`, ownerItemID); err != nil {
 		t.Fatal(err)
 	}
 	if err := engine.Handle(ctx, ownerItemID); err != nil {
 		t.Fatalf("owner favorite reconciliation page: %v", err)
+	}
+	var presentTombstone *time.Time
+	if err := pool.QueryRow(ctx, `SELECT tombstoned_at FROM photos WHERE id=$1`, photoIDs[0]).Scan(&presentTombstone); err != nil || presentTombstone != nil {
+		t.Fatalf("owner scan tombstoned a present unchanged photo: tombstoned_at=%v err=%v", presentTombstone, err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT tombstoned_at FROM photos WHERE id=$1`, photoIDs[2]).Scan(&privateTombstone); err != nil || privateTombstone == nil {
 		t.Fatalf("owner scan did not reconcile its private photo: tombstoned_at=%v err=%v", privateTombstone, err)

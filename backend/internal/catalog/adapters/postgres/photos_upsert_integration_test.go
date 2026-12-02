@@ -29,7 +29,11 @@ func openPhotosFixture(t *testing.T, count int) photosFixture {
 	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
 		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use this worktree's configured PostgreSQL database")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	timeout := 2 * time.Minute
+	if count >= 100000 {
+		timeout = 15 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	t.Cleanup(cancel)
 	pool := dbtest.Open(t, loadFavoritesDatabase(t))
 	repo, err := New(pool)
@@ -215,5 +219,106 @@ func TestPhotosUpdateUsesPrimaryKeyIndex(t *testing.T) {
 	}
 	if !strings.Contains(plan, "Index Scan using photos_p") || !strings.Contains(plan, "_pkey") || strings.Contains(plan, "Seq Scan") {
 		t.Fatalf("photo update must use a partition primary key index without a Seq Scan:\n%s", plan)
+	}
+}
+
+func TestReconciledPhotosConfirmOnlyOlderOwnerRows(t *testing.T) {
+	f := openPhotosFixture(t, 3)
+	f.upsert(t, f.photos("present", f.ids))
+	checkpoint := time.Now().UTC().Truncate(time.Second)
+	if _, err := f.pool.Exec(f.ctx, `UPDATE photos SET last_seen_at=$2 WHERE id=ANY($1::bigint[])`, f.ids, checkpoint.Add(-30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	otherOwner := "other-" + f.owner
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO people(nsid,username) VALUES($1,$1)`, otherOwner); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = f.pool.Exec(context.Background(), `DELETE FROM photos WHERE id=$1`, f.ids[2])
+		_, _ = f.pool.Exec(context.Background(), `DELETE FROM people WHERE nsid=$1`, otherOwner)
+	})
+	if _, err := f.pool.Exec(f.ctx, `UPDATE photos SET owner_nsid=$2 WHERE id=$1`, f.ids[2], otherOwner); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.repo.RefreshReconciledPhotos(f.ctx, f.owner, []int64{f.ids[2], f.ids[1], f.ids[0], f.ids[0]}, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	before := f.versions(t, f.ids)
+	var seen []time.Time
+	rows, err := f.pool.Query(f.ctx, `SELECT last_seen_at FROM photos WHERE id=ANY($1::bigint[]) ORDER BY id`, f.ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var at time.Time
+		if err := rows.Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, at)
+	}
+	rows.Close()
+	if len(seen) != 3 || !seen[0].Equal(checkpoint) || !seen[1].Equal(checkpoint) || !seen[2].Equal(checkpoint.Add(-30*time.Minute)) {
+		t.Fatalf("owner-scoped confirmations = %v", seen)
+	}
+	if err := f.repo.RefreshReconciledPhotos(f.ctx, f.owner, []int64{f.ids[1], f.ids[0]}, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	after := f.versions(t, f.ids)
+	for _, id := range f.ids {
+		if before[id] != after[id] {
+			t.Fatalf("repeat confirmation rewrote photo %d", id)
+		}
+	}
+}
+
+func TestReconciledPhotosUpdatePlanUsesKeyIndex(t *testing.T) {
+	f := openPhotosFixture(t, 1)
+	f.upsert(t, f.photos("plan", f.ids))
+	rows, err := f.pool.Query(f.ctx, `EXPLAIN (FORMAT TEXT) `+refreshReconciledPhotosSQL, f.owner, f.ids, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan += line + "\n"
+	}
+	if !strings.Contains(plan, "Index Scan using photos_p") || !strings.Contains(plan, "_pkey") || strings.Contains(plan, "Seq Scan") {
+		t.Fatalf("confirmation needs partition primary key plan, got:\n%s", plan)
+	}
+}
+
+func TestReconciledPhotosOverlappingWritersDoNotDeadlock(t *testing.T) {
+	f := openPhotosFixture(t, 400)
+	f.upsert(t, f.photos("present", f.ids))
+	checkpoint := time.Now().UTC().Truncate(time.Second)
+	if _, err := f.pool.Exec(f.ctx, `UPDATE photos SET last_seen_at=$2 WHERE id=ANY($1::bigint[])`, f.ids, checkpoint.Add(-30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	reversed := append([]int64(nil), f.ids...)
+	for left, right := 0, len(reversed)-1; left < right; left, right = left+1, right-1 {
+		reversed[left], reversed[right] = reversed[right], reversed[left]
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 4; i++ {
+		for _, ids := range [][]int64{f.ids, reversed} {
+			wg.Add(1)
+			go func(ids []int64) {
+				defer wg.Done()
+				if err := f.repo.RefreshReconciledPhotos(f.ctx, f.owner, ids, checkpoint); err != nil {
+					errs <- err
+				}
+			}(ids)
+		}
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("overlapping full scans: %v", err)
 	}
 }
