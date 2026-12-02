@@ -71,14 +71,28 @@ func New(pool *pgxpool.Pool) *Store {
 
 const activeBacklog = "('pending', 'ready', 'running', 'waiting')"
 
+func (s *Store) requireCounters(ctx context.Context) error {
+	var initialized bool
+	if err := s.pool.QueryRow(ctx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
+		return fmt.Errorf("schedule: read queue counter state: %w", err)
+	}
+	if !initialized {
+		return errors.New("schedule: queue counters are not initialized")
+	}
+	return nil
+}
+
 func (s *Store) UserQueue(ctx context.Context, userID int64) ([]app.LaneEstimate, error) {
 	if s == nil || s.pool == nil || ctx == nil || userID <= 0 {
 		return nil, errors.New("schedule: queue database, context, and user are required")
 	}
+	if err := s.requireCounters(ctx); err != nil {
+		return nil, err
+	}
 	query := `WITH lanes(lane) AS (VALUES ('person'::text), ('sizes'::text)),
 backlog AS (
-    SELECT CASE WHEN kind ILIKE '%size%' THEN 'sizes' ELSE 'person' END AS lane, count(*) AS calls
-    FROM work_items WHERE user_id=$1 AND state IN ` + activeBacklog + ` GROUP BY 1
+    SELECT lane, sum(total)::bigint AS calls
+    FROM work_item_counters WHERE user_id=$1 AND state IN ` + activeBacklog + ` GROUP BY lane HAVING sum(total)>0
 ), key_rates AS (
     SELECT DISTINCT k.id,
         LEAST(k.per_hour_limit, k.per_second_limit * 3600,
@@ -123,12 +137,15 @@ func (s *Store) AdminQueue(ctx context.Context) (app.AdminQueue, error) {
 	if s == nil || s.pool == nil || ctx == nil {
 		return app.AdminQueue{}, errors.New("schedule: queue database and context are required")
 	}
+	if err := s.requireCounters(ctx); err != nil {
+		return app.AdminQueue{}, err
+	}
 	result := app.AdminQueue{BacklogByPlan: []app.PlanLaneBacklog{}, ReadyQueueSizes: []app.ReadyQueueSize{}}
 	rows, err := s.pool.Query(ctx, `SELECT COALESCE(p.name, 'unassigned'),
-    CASE WHEN w.kind ILIKE '%size%' THEN 'sizes' ELSE 'person' END, count(*)
-FROM work_items w LEFT JOIN users u ON u.id=w.user_id LEFT JOIN plans p ON p.id=u.plan_id
+    w.lane, sum(w.total)::bigint
+FROM work_item_counters w LEFT JOIN users u ON u.id=w.user_id LEFT JOIN plans p ON p.id=u.plan_id
 WHERE w.state IN `+activeBacklog+`
-GROUP BY 1,2 ORDER BY 1,2`)
+GROUP BY 1,2 HAVING sum(w.total)>0 ORDER BY 1,2`)
 	if err != nil {
 		return app.AdminQueue{}, fmt.Errorf("schedule: query admin backlog: %w", err)
 	}
@@ -148,7 +165,7 @@ GROUP BY 1,2 ORDER BY 1,2`)
 	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(GREATEST(0, floor(extract(epoch FROM now()-min(created_at)))), 0)::bigint FROM work_items WHERE state IN `+activeBacklog).Scan(&result.OldestItemAgeSeconds); err != nil {
 		return app.AdminQueue{}, fmt.Errorf("schedule: query oldest backlog age: %w", err)
 	}
-	readyRows, err := s.pool.Query(ctx, `SELECT queue, count(*) FROM river_job WHERE state='available' GROUP BY queue ORDER BY queue`)
+	readyRows, err := s.pool.Query(ctx, `SELECT queue, sum(total)::bigint FROM river_job_counters WHERE state='available' GROUP BY queue HAVING sum(total)>0 ORDER BY queue`)
 	if err != nil {
 		return app.AdminQueue{}, fmt.Errorf("schedule: query ready queues: %w", err)
 	}
@@ -171,14 +188,15 @@ func (s *Store) PublishQueueState(ctx context.Context) error {
 	if s == nil || s.pool == nil || ctx == nil {
 		return errors.New("schedule: queue state database and context are required")
 	}
+	if err := s.requireCounters(ctx); err != nil {
+		return err
+	}
 	var lanes []struct {
 		Lane  string `json:"lane"`
 		Calls int64  `json:"backlog_calls"`
 	}
-	rows, err := s.pool.Query(ctx, `SELECT lane, count(*) FROM (
-    SELECT CASE WHEN kind ILIKE '%size%' THEN 'sizes' ELSE 'person' END AS lane
-    FROM work_items WHERE state IN `+activeBacklog+`
-) active GROUP BY lane ORDER BY lane`)
+	rows, err := s.pool.Query(ctx, `SELECT lane, sum(total)::bigint FROM work_item_counters
+    WHERE state IN `+activeBacklog+` GROUP BY lane HAVING sum(total)>0 ORDER BY lane`)
 	if err != nil {
 		return fmt.Errorf("schedule: query queue state lanes: %w", err)
 	}
@@ -199,7 +217,7 @@ func (s *Store) PublishQueueState(ctx context.Context) error {
 	}
 	rows.Close()
 	var ready int64
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE state='available'`).Scan(&ready); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(total),0)::bigint FROM river_job_counters WHERE state='available'`).Scan(&ready); err != nil {
 		return fmt.Errorf("schedule: query queue state ready jobs: %w", err)
 	}
 	var keyless int64

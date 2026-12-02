@@ -56,6 +56,9 @@ may be skipped by the bounded process cache described in
 | `crawl_interests_paused_idx` | crawl_interests | partial | used | pause checks / enqueue filters | keep |
 | `crawl_interests_selected_idx` / `_starred_idx` / `_depth_idx` | crawl_interests | | used | `photolane.sql` ranking streams | keep |
 | `work_items_active_created_at_idx` | work_items | partial | pending deployment | existing AdminQueue active backlog minimum created_at | keep (JOOXF-496 slice 1) |
+| `work_items_pending_future_idx` | work_items | partial | pending deployment | pending jobs scheduled after now with a key | keep (JOOXF-496) |
+| `work_items_pending_created_at_idx` | work_items | partial | pending deployment | oldest pending work item | keep (JOOXF-496) |
+| `river_job_available_queue_created_idx` | river_job | partial | pending deployment | oldest available job per River queue | keep (JOOXF-496) |
 | `work_items_failed_lease_expired_idx` | work_items | partial | not in audit window | Reclaim self-heal for lease-expired failures ordered by `updated_at, id` | keep (JOOXF-386) |
 | `river_job_active_work_item_idx` | river_job | partial expression | not in audit window | Reclaim's live-job lookup by work item ID | keep (JOOXF-386) |
 | `work_items_active_key_count_idx` | work_items | partial | not in audit window | bounded active count by key | keep (JOOXF-386) |
@@ -493,6 +496,51 @@ clock times are therefore not directly comparable. WAL is read from a
 server-wide LSN and can include other local activity. A full reconciliation
 still writes present rows when their timestamp predates the checkpoint; that
 cost is necessary for correct missing-item detection with this schema.
+
+## Maintained queue counters (JOOXF-496)
+
+`work_item_counters` stores totals and credential-failure totals by user, state,
+person/sizes lane and one of 64 ID shards. `river_job_counters` stores totals
+and photo-size totals by queue, state and shard. Statement-level triggers apply
+only the changed rows; they keep independent state transitions additive and
+reduce contention between jobs. `river_job_completion_buckets` records completed
+jobs by second and shard for the last-minute metric. That metric has up to one
+second of boundary rounding. Older buckets are pruned during reconciliation.
+
+The scheduler reconciles both counter tables at startup and hourly. It compares
+each counter key against a consistent snapshot of the base table and applies
+only the difference, so concurrent trigger updates are preserved. Any corrected
+group is logged. A successful reconcile has **zero count drift** at its snapshot;
+between runs, a failed trigger update can cause drift until the next run. A
+counter trigger failure raises a PostgreSQL warning and leaves the base state
+change intact. Monitor reconciliation errors and drift warnings.
+
+`queue_counter_state.initialized` guards health, queue and River metrics reads.
+On an empty database it starts true. On a database with existing work items or
+River jobs it starts false, and becomes true only after a successful initial
+reconcile. Readers report an explicit error until then; they cannot silently
+display a false zero. Production backfill and deployment on `.12` are excluded
+from this ticket and require a separate rollout decision.
+
+The isolated `wt_jooxf_496` PostgreSQL fixture inserted 400,000 work items in
+mixed states and 100,000 River jobs. `EXPLAIN` of the actual health, user/admin
+queue, publisher and River metrics SQL showed **no sequential scan** on
+`work_items` or `river_job`. State/lane totals read only the small counters.
+Oldest-age and keyless-pending reads used partial indexes. The keyless count
+still reads matching index entries, so its work grows with the number of
+keyless items; a plan without a sequential scan is not a fixed row bound.
+These are development fixture plans, not production latency measurements.
+
+Run the large plan tests separately after migrating an isolated database:
+
+```sh
+cd backend
+XFLICKR_INTEGRATION_TEST=1 go test -count=1 \
+  ./internal/schedule/adapters/queuepostgres \
+  ./internal/platform/ops/adapters/postgres \
+  ./internal/platform/metrics/adapters/river \
+  ./internal/schedule/adapters/postgres
+```
 
 ## Active backlog age index (JOOXF-496 slice 1)
 

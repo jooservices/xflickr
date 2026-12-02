@@ -108,6 +108,13 @@ func TestSnapshotRejectsMissingDependencies(t *testing.T) {
 	}
 }
 
+func TestSnapshotRejectsUninitializedCounters(t *testing.T) {
+	_, err := (Store{Pool: &snapshotDB{uninitialized: true}}).Snapshot(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "not initialized") {
+		t.Fatalf("expected uninitialized counter error, got %v", err)
+	}
+}
+
 func TestCountsPreferPositivePlannerEstimates(t *testing.T) {
 	pool := &snapshotDB{estimate: 99}
 	counts, estimated, err := (Store{Pool: pool}).counts(context.Background(), pool, &ops.Snapshot{})
@@ -207,6 +214,7 @@ func TestLoadHealthSettingsBounds(t *testing.T) {
 
 type snapshotDB struct {
 	pgx.Rows
+	uninitialized  bool
 	oldest         *time.Time
 	groupedQueries int
 	calls          int
@@ -302,9 +310,9 @@ func (db *snapshotDB) Query(_ context.Context, query string, _ ...any) (pgx.Rows
 	}
 	db.groupedQueries++
 	switch {
-	case strings.Contains(query, "FROM work_items GROUP BY state"):
+	case strings.Contains(query, "FROM work_item_counters GROUP BY state"):
 		return &snapshotRows{rows: [][]any{{"failed", int64(9)}, {"custom", int64(1)}}, scanErr: db.scanErr, err: db.rowsErr}, nil
-	case strings.Contains(query, "FROM river_job GROUP BY state"):
+	case strings.Contains(query, "FROM river_job_counters GROUP BY state"):
 		return &snapshotRows{rows: [][]any{{"discarded", int64(10)}}, scanErr: db.scanErr, err: db.rowsErr}, nil
 	case strings.Contains(query, "FROM flickr_accounts GROUP BY status"):
 		return &snapshotRows{rows: [][]any{{"ok", int64(2)}}, scanErr: db.scanErr, err: db.rowsErr}, nil
@@ -316,6 +324,9 @@ func (db *snapshotDB) Query(_ context.Context, query string, _ ...any) (pgx.Rows
 }
 
 func (db *snapshotDB) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+	if strings.Contains(query, "FROM queue_counter_state") {
+		return snapshotRow{values: []any{!db.uninitialized}}
+	}
 	db.calls++
 	if db.calls == db.failAt {
 		return snapshotRow{err: errors.New("injected query failure")}
@@ -328,10 +339,12 @@ func (db *snapshotDB) QueryRow(_ context.Context, query string, _ ...any) pgx.Ro
 	}
 	var values []any
 	switch {
+	case strings.Contains(query, "FROM queue_counter_state"):
+		values = []any{true}
 	case strings.Contains(query, "FROM photos") && strings.Contains(query, "tombstoned_at IS NULL"):
 		db.photoSizesScan = true
 		values = []any{int64(5)}
-	case strings.Contains(query, "FROM river_job") && strings.Contains(query, "photo.sizes"):
+	case strings.Contains(query, "FROM river_job_counters") && strings.Contains(query, "sum(photo_sizes)"):
 		values = []any{int64(6), int64(12), int64(13)} // pending is the waiting River jobs only
 	case strings.Contains(query, "most_common_freqs") || strings.Contains(query, "WITH ORDINALITY"):
 		values = []any{int64(8)}
@@ -351,11 +364,11 @@ func (db *snapshotDB) QueryRow(_ context.Context, query string, _ ...any) pgx.Ro
 		values = []any{int64(6)}
 	case strings.Contains(query, "SELECT count(*) FROM groups"):
 		values = []any{int64(7)}
-	case strings.Contains(query, "credential_decryption_unavailable"):
+	case strings.Contains(query, "sum(credential_failures)"):
 		values = []any{int64(17)}
 	case strings.Contains(query, "api_call_log WHERE called_at"):
 		values = []any{int64(18), int64(21), int64(22)}
-	case strings.Contains(query, "FROM work_items WHERE state = 'pending'"):
+	case strings.Contains(query, "FROM work_item_counters WHERE state='pending'"):
 		values = []any{int64(14), int64(15), int64(16), db.oldest}
 	default:
 		values = []any{int64(2)}
