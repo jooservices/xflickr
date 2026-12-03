@@ -11,14 +11,21 @@ import (
 	"github.com/jooservices/xflickr/internal/quota/app"
 )
 
-type adminRowFake struct{ err error }
+type adminRowFake struct {
+	err error
+	raw []byte
+}
 
 func (r adminRowFake) Scan(dest ...any) error {
 	if r.err != nil {
 		return r.err
 	}
 	if len(dest) == 1 {
-		*dest[0].(*[]byte) = []byte("3400")
+		raw := r.raw
+		if raw == nil {
+			raw = []byte("3400")
+		}
+		*dest[0].(*[]byte) = raw
 	} else {
 		*dest[0].(*int64) = 3600
 		*dest[1].(*int64) = 4
@@ -53,10 +60,46 @@ func (f *adminTxFake) Rollback(context.Context) error { return nil }
 type adminPoolFake struct {
 	tx  pgx.Tx
 	err error
+	raw []byte
 }
 
 func (f adminPoolFake) QueryRow(context.Context, string, ...any) pgx.Row {
-	return adminRowFake{err: f.err}
+	return adminRowFake{err: f.err, raw: f.raw}
+}
+
+func TestAdminQuotaUnitSuccessAndReadErrors(t *testing.T) {
+	ctx := t.Context()
+	globalTx := &adminTxFake{}
+	admin := AdminQuota{Pool: adminPoolFake{tx: globalTx}}
+	if value, err := admin.UsableHourly(ctx); err != nil || value != 3400 {
+		t.Fatalf("usable quota = %d, %v", value, err)
+	}
+	if err := admin.SetUsableHourly(ctx, 7, 3200); err != nil || globalTx.execs != 2 {
+		t.Fatalf("set usable quota: %v, execs=%d", err, globalTx.execs)
+	}
+	keyTx := &adminTxFake{}
+	admin.Pool = adminPoolFake{tx: keyTx}
+	if err := admin.SetKeyLimits(ctx, 7, 42, app.KeyLimits{Hourly: 3000, PerSecond: 3, Burst: 4}); err != nil || keyTx.execs != 2 {
+		t.Fatalf("set key limits: %v, execs=%d", err, keyTx.execs)
+	}
+	if _, err := (AdminQuota{Pool: adminPoolFake{raw: []byte(`"invalid"`)}}).UsableHourly(ctx); err == nil {
+		t.Fatal("invalid JSON setting accepted")
+	}
+	if _, err := (AdminQuota{Pool: adminPoolFake{err: errors.New("read failed")}}).UsableHourly(ctx); err == nil {
+		t.Fatal("read error ignored")
+	}
+	if err := (AdminQuota{Pool: adminPoolFake{tx: &adminTxFake{rowErr: pgx.ErrNoRows}}}).SetKeyLimits(ctx, 7, 42, app.KeyLimits{Hourly: 3000, PerSecond: 3, Burst: 4}); !errors.Is(err, app.ErrKeyNotFound) {
+		t.Fatalf("missing key error = %v", err)
+	}
+	if _, err := (AdminQuota{}).UsableHourly(ctx); err == nil {
+		t.Fatal("missing database read accepted")
+	}
+	if err := (AdminQuota{}).SetUsableHourly(ctx, 7, 3200); err == nil {
+		t.Fatal("missing database global update accepted")
+	}
+	if err := (AdminQuota{}).SetKeyLimits(ctx, 7, 42, app.KeyLimits{Hourly: 3000, PerSecond: 3, Burst: 4}); err == nil {
+		t.Fatal("missing database key update accepted")
+	}
 }
 
 func (f adminPoolFake) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) {
