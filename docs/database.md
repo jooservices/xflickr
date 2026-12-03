@@ -576,6 +576,17 @@ statements was **0**, below the ticket's combined budget of two per minute.
 This measures the statements in a test transaction, not a live scheduler
 minute with concurrent traffic.
 
+| Statement group | `seq_scan` delta | `idx_scan` delta |
+| --- | ---: | ---: |
+| Reclaim expired lease selection | 0 | 1 |
+| Pump node, key, worker and key+worker inflight (each) | 0 | 1 |
+| Pump keyless probe and owner assignment (each) | 0 | 1 |
+| Pump plan backlog | 0 | 2 |
+| Pump pending claim | 0 | 1 |
+| Pending rescore (500-item batch) | 0 | 503 |
+| Expired-selection rescore | 0 | 2 |
+| Reclaim self-heal | 0 | 5 |
+
 Duplicate enqueue writes are skipped when priority, direct-action, star and
 score inputs are unchanged. Score rescheduling also skips rows whose computed
 score is unchanged. In a rolled-back transaction simulating 1,000 page
