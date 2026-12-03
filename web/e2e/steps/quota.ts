@@ -9,10 +9,14 @@ function keyRow(page: Page, keyID: number): Locator {
 
 async function waitForQuotaWrite(page: Page, path: string, click: () => Promise<void>) {
   const [response] = await Promise.all([
-    page.waitForResponse(
-      (candidate) =>
-        candidate.request().method() === 'PUT' && new URL(candidate.url()).pathname === path,
-    ),
+    page.waitForResponse(async (candidate) => {
+      if (candidate.request().method() !== 'PUT' || new URL(candidate.url()).pathname !== path) {
+        return false;
+      }
+      if (candidate.status() !== 403) return true;
+      const body = await candidate.json().catch(() => null);
+      return body?.type !== '/problems/csrf-rejected';
+    }),
     click(),
   ]);
   expect(response.status()).toBe(204);
