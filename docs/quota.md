@@ -28,14 +28,12 @@ effective-limit value from `GET /admin/quota`. Direct database changes are for
 integration tests only.
 
 The bucket refills at the key's per-second rate and never holds more tokens
-than the key's burst. The defaults are a sustained refill rate of 4 per second
-and a burst of 5. One Redis clock second also never grants more calls than that
-burst. Refill during the same second used to be spendable immediately, so
-a full bucket plus the rest of the second granted `burst + per_second_rate - 1`
-calls (8 when the rate is 4 and the burst is 5). Those refilled tokens now stay
-in the bucket until a later second. The sustained rate is unchanged, and neither
-configured limit is raised. The script reads Redis `TIME`, so every process
-shares one clock.
+than the key's burst. The defaults are a rate of 4 requests per second and a
+stored-token burst of 5. A second guard permits at most the configured rate in
+each Redis clock second, so burst 5 never grants a fifth request in a 4/s
+second. Refills remain fractional; tokens left after the guard can be spent
+in later seconds. The script reads Redis `TIME`, so every process shares one
+clock.
 
 Every role acquires against the same key, `{prefix}quota:key:{id}:bucket`.
 The crawl, scheduler, API, and media roles do not keep separate buckets for
@@ -71,7 +69,7 @@ is at least 95 percent of this computed ceiling. Person callers blocked by
 recent photo demand retry no later than the marker's expiry.
 
 Returning photo work can use the unspent floor immediately, subject to the
-unchanged shared rate and clock-second burst cap. Already granted calls are
+shared rate and hard clock-second cap. Already granted calls are
 never revoked; renewed demand protects the full remaining photo share from
 further person calls, but cannot recover capacity already spent. Interactive
 calls continue to use the full hourly budget.

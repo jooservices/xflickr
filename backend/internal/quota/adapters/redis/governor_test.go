@@ -366,16 +366,15 @@ func TestPersonLaneCannotStarvePhotoShare(t *testing.T) {
 	}
 }
 
-// productionSecondBudget is the live key: 4/s sustained, burst 5. Tests must
-// not raise either limit to make the overshoot disappear.
+// productionSecondBudget uses the configured 4/s hard cap and burst 5.
 func productionSecondBudget() domain.Budget {
 	return domain.Budget{HourlyLimit: 100_000, PerSecondRate: 4, Burst: 5, Reserve: 0, PersonLaneShare: 0}
 }
 
-// TestConcurrentRolesShareOneBucketAndStayWithinBurst is the reproduction for
+// TestConcurrentRolesShareOneBucketAndStayWithinRate is the reproduction for
 // the live overshoot: several roles hammer one key through one clock second.
-// A full bucket plus in-second refill used to grant burst+rate-1 (8) calls.
-func TestConcurrentRolesShareOneBucketAndStayWithinBurst(t *testing.T) {
+// A full bucket must still grant at most four calls in one Redis clock second.
+func TestConcurrentRolesShareOneBucketAndStayWithinRate(t *testing.T) {
 	budget := productionSecondBudget()
 	budgets := StaticBudgets{1: budget, 2: budget}
 	crawl, server, client := setupGovernor(t, budget)
@@ -396,11 +395,8 @@ func TestConcurrentRolesShareOneBucketAndStayWithinBurst(t *testing.T) {
 
 	start := time.Unix(1_700_000_000, 0)
 	grants := grantsInClockSecond(t, server, roles, 1, start)
-	if grants > int(budget.Burst) {
-		t.Fatalf("one clock second granted %d calls, burst is %d", grants, budget.Burst)
-	}
-	if grants < int(budget.Burst) {
-		t.Fatalf("one clock second granted %d calls, want the full burst of %d from a full bucket", grants, budget.Burst)
+	if grants != int(budget.PerSecondRate) {
+		t.Fatalf("one clock second granted %d calls, want hard cap %d", grants, budget.PerSecondRate)
 	}
 	exists, err := client.Exists(context.Background(), bucketKey).Result()
 	if err != nil || exists != 1 {
@@ -416,34 +412,33 @@ func TestConcurrentRolesShareOneBucketAndStayWithinBurst(t *testing.T) {
 	total := grants
 	for sec := 1; sec <= 10; sec++ {
 		got := grantsInClockSecond(t, server, roles, 1, start.Add(time.Duration(sec)*time.Second))
-		if got > int(budget.Burst) {
-			t.Fatalf("second %d granted %d calls, burst is %d", sec, got, budget.Burst)
+		if got > int(budget.PerSecondRate) {
+			t.Fatalf("second %d granted %d calls, cap is %d", sec, got, budget.PerSecondRate)
 		}
 		total += got
 	}
-	rateLimit := int(budget.Burst + budget.PerSecondRate*11)
+	rateLimit := int(budget.PerSecondRate * 11)
 	if total > rateLimit {
 		t.Fatalf("11 clock seconds granted %d calls, want at most %d so the rate of %d stays in force", total, rateLimit, budget.PerSecondRate)
 	}
 	t.Logf("11 clock seconds granted %d calls, ceiling %d", total, rateLimit)
 }
 
-// TestNoClockSecondExceedsBurstOverAFullHour walks every second of an hour at
-// the live 4/s and burst 5 limits. AC1 is that none of those seconds exceeds
-// the burst, and the hour must not spend faster than the sustained rate.
-func TestNoClockSecondExceedsBurstOverAFullHour(t *testing.T) {
+// TestNoClockSecondExceedsRateOverAFullHour checks the hard 4/s cap
+// across a rolling hour while retaining a bucket burst size of five.
+func TestNoClockSecondExceedsRateOverAFullHour(t *testing.T) {
 	budget := productionSecondBudget()
 	governor, server, _ := setupGovernor(t, budget)
 	start := time.Unix(1_800_000_000, 0)
 	total := 0
 	for sec := 0; sec < 3600; sec++ {
 		grants := drainClockSecond(t, server, governor, start.Add(time.Duration(sec)*time.Second))
-		if grants > int(budget.Burst) {
-			t.Fatalf("second %d granted %d calls, burst is %d", sec, grants, budget.Burst)
+		if grants > int(budget.PerSecondRate) {
+			t.Fatalf("second %d granted %d calls, cap is %d", sec, grants, budget.PerSecondRate)
 		}
 		total += grants
 	}
-	rateLimit := int(budget.Burst + budget.PerSecondRate*3600)
+	rateLimit := int(budget.PerSecondRate * 3600)
 	if total > rateLimit {
 		t.Fatalf("hour granted %d calls, want at most %d so the rate of %d stays in force", total, rateLimit, budget.PerSecondRate)
 	}

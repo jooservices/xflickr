@@ -40,7 +40,7 @@ func TestHourlyCeilingHoldsPendingWorkUntilReset(t *testing.T) {
 	}
 	f := newQuotaHoldFixture(t)
 	assertQuotaBudget(t, f)
-	assertSharedBurst(t, f)
+	assertSharedRate(t, f)
 	assertBackgroundHeld(t, f)
 	assertInteractiveReserve(t, f)
 	assertExpiredGrantsResume(t, f)
@@ -107,17 +107,17 @@ func assertQuotaBudget(t *testing.T, f *quotaHoldFixture) {
 	}
 }
 
-func assertSharedBurst(t *testing.T, f *quotaHoldFixture) {
+func assertSharedRate(t *testing.T, f *quotaHoldFixture) {
 	t.Helper()
-	// Burst: five calls are granted across both lanes, the sixth waits.
-	for i, class := range []quotadomain.Class{quotadomain.Person, quotadomain.Photo, quotadomain.Person, quotadomain.Photo, quotadomain.Person} {
+	// The hard 4/s cap is shared across both lanes, even with burst 5.
+	for i, class := range []quotadomain.Class{quotadomain.Person, quotadomain.Photo, quotadomain.Person, quotadomain.Photo} {
 		if permit, _, err := f.governor.Acquire(f.ctx, f.keyID, class); err != nil || permit == nil {
-			t.Fatalf("burst call %d (%s) = %v, %v; want granted", i+1, class, permit, err)
+			t.Fatalf("rate-limited call %d (%s) = %v, %v; want granted", i+1, class, permit, err)
 		}
 	}
 	for _, class := range []quotadomain.Class{quotadomain.Photo, quotadomain.Person} {
 		if permit, wait, err := f.governor.Acquire(f.ctx, f.keyID, class); err != nil || permit != nil || wait <= 0 {
-			t.Fatalf("call past burst (%s) = %v, wait %s, err %v; want denied by the shared burst of 5", class, permit, wait, err)
+			t.Fatalf("call past rate cap (%s) = %v, wait %s, err %v; want denied by the shared 4/s cap", class, permit, wait, err)
 		}
 	}
 }

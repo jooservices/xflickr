@@ -182,8 +182,8 @@ guide feature implementation; operational environment rules live in
   grant timestamps and classes from the durable call log after Redis loss.
 - Share each key's configured hourly and per-second allowance across its lanes.
   Keep the configured reserve for user-started requests when the key approaches
-  its limit. No clock second grants more calls than that key's burst. The
-  per-second rate stays the sustained refill, and every role shares one bucket
+  its limit. No Redis clock second grants more calls than that key's per-second rate,
+  even when its stored-token burst is larger. The rate stays the sustained refill, and every role shares one bucket
   per key. The person lane protects the photo lane's full configured share
   while any photo-class permit attempt (granted or refused) occurred in the
   last 60 seconds; otherwise it lends unused capacity above the admin-only
