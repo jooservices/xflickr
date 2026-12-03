@@ -216,6 +216,7 @@ func buildQuotaHandler(pool *pgxpool.Pool, redisClient redisv9.UniversalClient, 
 	return quotahttp.QuotaHandler{
 		States:    quotaStates(pool, redisClient, cfg),
 		CallStats: quotaPostgres.CallLog{Pool: pool},
+		Admin:     quotaapp.AdminQuota{Store: quotaPostgres.AdminQuota{Pool: pool}},
 		Node:      nodeID(cfg),
 		ActorID:   userIDFromPrincipal,
 	}

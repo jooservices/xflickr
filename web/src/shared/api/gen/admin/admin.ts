@@ -42,7 +42,9 @@ import type {
   RESTFeatureFlagEnvelope,
   RESTProblem,
   UpdateAdminFlagsRequest,
+  UpdateAdminKeyQuotaRequest,
   UpdateAdminPlansRequest,
+  UpdateAdminUsableQuotaRequest,
   UpdateAdminUserRequest,
   UpdateUserPlanRequest,
 } from '../models';
@@ -1627,6 +1629,293 @@ export function useGetAdminQuota<TData = Awaited<ReturnType<typeof getAdminQuota
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export type updateAdminUsableQuotaResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type updateAdminUsableQuotaResponse400 = {
+  data: Error;
+  status: 400;
+};
+
+export type updateAdminUsableQuotaResponse401 = {
+  data: Error;
+  status: 401;
+};
+
+export type updateAdminUsableQuotaResponse403 = {
+  data: Error;
+  status: 403;
+};
+
+export type updateAdminUsableQuotaResponseSuccess = updateAdminUsableQuotaResponse204 & {
+  headers: Headers;
+};
+export type updateAdminUsableQuotaResponseError = (
+  | updateAdminUsableQuotaResponse400
+  | updateAdminUsableQuotaResponse401
+  | updateAdminUsableQuotaResponse403
+) & {
+  headers: Headers;
+};
+
+export type updateAdminUsableQuotaResponse =
+  updateAdminUsableQuotaResponseSuccess | updateAdminUsableQuotaResponseError;
+
+export const getUpdateAdminUsableQuotaUrl = () => {
+  return `/admin/quota/settings`;
+};
+
+/**
+ * Applies to the next permit acquisition without restarting roles; the change is audited.
+ * @summary Change the global usable hourly quota threshold
+ */
+export const updateAdminUsableQuota = async (
+  updateAdminUsableQuotaRequest: UpdateAdminUsableQuotaRequest,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<updateAdminUsableQuotaResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return customFetch<updateAdminUsableQuotaResponse>(getUpdateAdminUsableQuotaUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateAdminUsableQuotaRequest),
+  });
+};
+
+export const getUpdateAdminUsableQuotaMutationKey = () => ['updateAdminUsableQuota'] as const;
+
+export const getUpdateAdminUsableQuotaMutationOptions = <
+  TError = Error,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminUsableQuota>>,
+    TError,
+    UpdateAdminUsableQuotaMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAdminUsableQuota>>,
+  TError,
+  UpdateAdminUsableQuotaMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateAdminUsableQuotaMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAdminUsableQuota>>,
+    UpdateAdminUsableQuotaMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateAdminUsableQuota(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAdminUsableQuotaMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAdminUsableQuota>>
+>;
+export type UpdateAdminUsableQuotaMutationBody = UpdateAdminUsableQuotaRequest;
+export type UpdateAdminUsableQuotaMutationError = Error;
+export type UpdateAdminUsableQuotaMutationVariables = { data: UpdateAdminUsableQuotaRequest };
+
+/**
+ * @summary Change the global usable hourly quota threshold
+ */
+export const useUpdateAdminUsableQuota = <TError = Error, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateAdminUsableQuota>>,
+      TError,
+      UpdateAdminUsableQuotaMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateAdminUsableQuota>>,
+  TError,
+  UpdateAdminUsableQuotaMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateAdminUsableQuotaMutationOptions(options), queryClient);
+};
+export type updateAdminKeyQuotaResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type updateAdminKeyQuotaResponse400 = {
+  data: Error;
+  status: 400;
+};
+
+export type updateAdminKeyQuotaResponse401 = {
+  data: Error;
+  status: 401;
+};
+
+export type updateAdminKeyQuotaResponse403 = {
+  data: Error;
+  status: 403;
+};
+
+export type updateAdminKeyQuotaResponse404 = {
+  data: Error;
+  status: 404;
+};
+
+export type updateAdminKeyQuotaResponseSuccess = updateAdminKeyQuotaResponse204 & {
+  headers: Headers;
+};
+export type updateAdminKeyQuotaResponseError = (
+  | updateAdminKeyQuotaResponse400
+  | updateAdminKeyQuotaResponse401
+  | updateAdminKeyQuotaResponse403
+  | updateAdminKeyQuotaResponse404
+) & {
+  headers: Headers;
+};
+
+export type updateAdminKeyQuotaResponse =
+  updateAdminKeyQuotaResponseSuccess | updateAdminKeyQuotaResponseError;
+
+export const getUpdateAdminKeyQuotaUrl = (id: number) => {
+  return `/admin/quota/keys/${id}`;
+};
+
+/**
+ * The global usable threshold still applies; the change is audited.
+ * @summary Change one key's hourly and per-second limits
+ */
+export const updateAdminKeyQuota = async (
+  id: number,
+  updateAdminKeyQuotaRequest: UpdateAdminKeyQuotaRequest,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<updateAdminKeyQuotaResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return customFetch<updateAdminKeyQuotaResponse>(getUpdateAdminKeyQuotaUrl(id), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateAdminKeyQuotaRequest),
+  });
+};
+
+export const getUpdateAdminKeyQuotaMutationKey = () => ['updateAdminKeyQuota'] as const;
+
+export const getUpdateAdminKeyQuotaMutationOptions = <
+  TError = Error,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminKeyQuota>>,
+    TError,
+    UpdateAdminKeyQuotaMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAdminKeyQuota>>,
+  TError,
+  UpdateAdminKeyQuotaMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateAdminKeyQuotaMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAdminKeyQuota>>,
+    UpdateAdminKeyQuotaMutationVariables
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateAdminKeyQuota(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAdminKeyQuotaMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAdminKeyQuota>>
+>;
+export type UpdateAdminKeyQuotaMutationBody = UpdateAdminKeyQuotaRequest;
+export type UpdateAdminKeyQuotaMutationError = Error;
+export type UpdateAdminKeyQuotaMutationVariables = { id: number; data: UpdateAdminKeyQuotaRequest };
+
+/**
+ * @summary Change one key's hourly and per-second limits
+ */
+export const useUpdateAdminKeyQuota = <TError = Error, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateAdminKeyQuota>>,
+      TError,
+      UpdateAdminKeyQuotaMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateAdminKeyQuota>>,
+  TError,
+  UpdateAdminKeyQuotaMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateAdminKeyQuotaMutationOptions(options), queryClient);
+};
 export type getAdminCallStatsResponse200 = {
   data: CallStats;
   status: 200;

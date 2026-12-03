@@ -41,3 +41,6 @@ b0e45244b3b0b467e791db8f67d56f3be92d3ca7:backend/pkg/flickr/oauth/signer_test.go
 456655353ed81320f61cca6903d35bb89f46a888:web/src/pages/setup/useKeyForm.test.ts:generic-api-key:11
 456655353ed81320f61cca6903d35bb89f46a888:web/src/pages/setup/useKeyForm.test.ts:generic-api-key:12
 456655353ed81320f61cca6903d35bb89f46a888:web/src/pages/setup/useKeyForm.test.ts:generic-api-key:91
+
+# JOOXF-366: false positive in generated OpenAPI compressed spec bytes, not a credential.
+62f5689af3564b1ef28a23069597831f805ba10c:backend/internal/platform/api/gen/server.gen.go:generic-api-key:11987

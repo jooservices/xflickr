@@ -22,6 +22,7 @@ type StateService interface {
 type QuotaHandler struct {
 	States    StateService
 	CallStats app.CallStatsReader
+	Admin     app.AdminQuota
 	Node      string
 	ActorID   func(context.Context) (int64, bool)
 }
@@ -59,11 +60,56 @@ func (h QuotaHandler) GetAdminQuota(ctx context.Context, _ gen.GetAdminQuotaRequ
 	if err != nil {
 		return nil, err
 	}
+	usable, err := h.Admin.UsableHourly(ctx)
+	if err != nil {
+		return nil, err
+	}
 	keys := make([]gen.AdminKeyQuota, 0, len(states))
 	for _, state := range states {
 		keys = append(keys, toAdminKeyQuota(state, h.Node))
 	}
-	return gen.GetAdminQuota200JSONResponse(gen.AdminQuota{Keys: keys}), nil
+	return gen.GetAdminQuota200JSONResponse(gen.AdminQuota{Keys: keys, UsableHourlyQuota: usable}), nil
+}
+
+// UpdateAdminUsableQuota changes the global soft threshold without restarting workers.
+func (h QuotaHandler) UpdateAdminUsableQuota(ctx context.Context, request gen.UpdateAdminUsableQuotaRequestObject) (gen.UpdateAdminUsableQuotaResponseObject, error) {
+	actor, ok := h.actor(ctx)
+	if !ok {
+		return gen.UpdateAdminUsableQuota401JSONResponse(gen.Error{Code: "unauthenticated", Message: "Authentication required"}), nil
+	}
+	if request.Body == nil {
+		return gen.UpdateAdminUsableQuota400JSONResponse(gen.Error{Code: "invalid_quota", Message: "Quota value is required"}), nil
+	}
+	if err := h.Admin.SetUsableHourly(ctx, actor, request.Body.UsableHourlyQuota); err != nil {
+		if errors.Is(err, app.ErrInvalidAdminQuota) {
+			return gen.UpdateAdminUsableQuota400JSONResponse(gen.Error{Code: "invalid_quota", Message: "Usable hourly quota must be between 1 and 3600"}), nil
+		}
+		return nil, err
+	}
+	return gen.UpdateAdminUsableQuota204Response{}, nil
+}
+
+// UpdateAdminKeyQuota changes one active key's configured limits.
+func (h QuotaHandler) UpdateAdminKeyQuota(ctx context.Context, request gen.UpdateAdminKeyQuotaRequestObject) (gen.UpdateAdminKeyQuotaResponseObject, error) {
+	actor, ok := h.actor(ctx)
+	if !ok {
+		return gen.UpdateAdminKeyQuota401JSONResponse(gen.Error{Code: "unauthenticated", Message: "Authentication required"}), nil
+	}
+	if request.Body == nil {
+		return gen.UpdateAdminKeyQuota400JSONResponse(gen.Error{Code: "invalid_quota", Message: "Key limits are required"}), nil
+	}
+	limits := app.KeyLimits{Hourly: request.Body.PerHourLimit, PerSecond: request.Body.PerSecondLimit, Burst: request.Body.Burst}
+	if err := h.Admin.SetKeyLimits(ctx, actor, request.ID, limits); err != nil {
+		switch {
+		case errors.Is(err, app.ErrInvalidAdminQuota):
+			return gen.UpdateAdminKeyQuota400JSONResponse(gen.Error{Code: "invalid_quota", Message: "Key limits must be between 1 and 3600"}), nil
+		case errors.Is(err, app.ErrKeyNotFound):
+			return gen.UpdateAdminKeyQuota404JSONResponse(gen.Error{Code: "not_found", Message: "Key not found"}), nil
+		default:
+			return nil, err
+		}
+	}
+	return gen.UpdateAdminKeyQuota204Response{}, nil
 }
 
 // GetAdminCallStats returns the call and completed-work aggregates for admins.
@@ -123,15 +169,18 @@ func toKeyQuota(s app.KeyState) gen.KeyQuota {
 func toAdminKeyQuota(s app.KeyState, node string) gen.AdminKeyQuota {
 	userID := s.Key.UserID
 	return gen.AdminKeyQuota{
-		KeyID:   s.Key.ID,
-		UserID:  &userID,
-		Label:   s.Key.Label,
-		Node:    node,
-		Used:    s.Used,
-		Limit:   s.Limit,
-		ResetAt: resetAt(s),
-		State:   gen.AdminKeyQuotaState(s.State),
-		Trend:   gen.AdminKeyQuotaTrend(s.Trend),
+		KeyID:                 s.Key.ID,
+		UserID:                &userID,
+		Label:                 s.Key.Label,
+		Node:                  node,
+		Used:                  s.Used,
+		Limit:                 s.Limit,
+		ConfiguredHourlyLimit: s.Key.ConfiguredHourlyLimit,
+		PerSecondLimit:        s.Key.PerSecondLimit,
+		Burst:                 s.Key.Burst,
+		ResetAt:               resetAt(s),
+		State:                 gen.AdminKeyQuotaState(s.State),
+		Trend:                 gen.AdminKeyQuotaTrend(s.Trend),
 	}
 }
 

@@ -18,10 +18,10 @@ import (
 	"github.com/jooservices/xflickr/internal/quota/domain"
 )
 
-// TestRealRedisClockSecondStaysWithinBurst runs the acquire script on the
+// TestRealRedisClockSecondStaysWithinRate runs the acquire script on the
 // worktree Redis. Miniredis covers the fast-forward hour; this checks Redis's
 // own TIME and Lua against the live limits (4/s, burst 5).
-func TestRealRedisClockSecondStaysWithinBurst(t *testing.T) {
+func TestRealRedisClockSecondStaysWithinRate(t *testing.T) {
 	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
 		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use the worktree Redis")
 	}
@@ -81,7 +81,7 @@ func TestRealRedisClockSecondStaysWithinBurst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Seed an empty ready ledger so the burst measurement is not a rebuild.
+	// Seed an empty ready ledger so the rate measurement is not a rebuild.
 	if _, err := (Counters{Client: client, Prefix: rolePrefix}).Restore(ctx, app.Usage{KeyID: keyID}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,13 +90,10 @@ func TestRealRedisClockSecondStaysWithinBurst(t *testing.T) {
 	if slipped {
 		t.Fatal("could not start within 100ms of a clock second")
 	}
-	if grants > int(budget.Burst) {
-		t.Fatalf("one clock second granted %d calls, burst is %d", grants, budget.Burst)
+	if grants != int(budget.PerSecondRate) {
+		t.Fatalf("one clock second granted %d calls, want hard cap %d", grants, budget.PerSecondRate)
 	}
-	if grants < int(budget.Burst) {
-		t.Fatalf("one clock second granted %d calls, want the full burst of %d", grants, budget.Burst)
-	}
-	t.Logf("worktree Redis granted %d calls in the measured second, burst %d", grants, budget.Burst)
+	t.Logf("worktree Redis granted %d calls in the measured second, cap %d", grants, budget.PerSecondRate)
 }
 
 // grantsNearClockSecond hammers two governors from the start of a clock second

@@ -14,8 +14,20 @@ export const handlers = [
   http.get('*/flickr-accounts', () => HttpResponse.json([])),
   http.get('*/admin/quota', () =>
     HttpResponse.json({
+      usable_hourly_quota: 3400,
       keys: [
-        { key_id: 1, label: 'K', node: 'n1', used: 10, limit: 100, state: 'ok', trend: 'steady' },
+        {
+          key_id: 1,
+          label: 'K',
+          node: 'n1',
+          used: 10,
+          limit: 100,
+          configured_hourly_limit: 100,
+          per_second_limit: 4,
+          burst: 5,
+          state: 'ok',
+          trend: 'steady',
+        },
       ],
     }),
   ),

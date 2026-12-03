@@ -40,7 +40,7 @@ func TestHourlyCeilingHoldsPendingWorkUntilReset(t *testing.T) {
 	}
 	f := newQuotaHoldFixture(t)
 	assertQuotaBudget(t, f)
-	assertSharedBurst(t, f)
+	assertSharedRate(t, f)
 	assertBackgroundHeld(t, f)
 	assertInteractiveReserve(t, f)
 	assertExpiredGrantsResume(t, f)
@@ -107,19 +107,45 @@ func assertQuotaBudget(t *testing.T, f *quotaHoldFixture) {
 	}
 }
 
-func assertSharedBurst(t *testing.T, f *quotaHoldFixture) {
+func assertSharedRate(t *testing.T, f *quotaHoldFixture) {
 	t.Helper()
-	// Burst: five calls are granted across both lanes, the sixth waits.
-	for i, class := range []quotadomain.Class{quotadomain.Person, quotadomain.Photo, quotadomain.Person, quotadomain.Photo, quotadomain.Person} {
-		if permit, _, err := f.governor.Acquire(f.ctx, f.keyID, class); err != nil || permit == nil {
-			t.Fatalf("burst call %d (%s) = %v, %v; want granted", i+1, class, permit, err)
+	// The hard 4/s cap is shared across both lanes, even with burst 5.
+	classes := []quotadomain.Class{quotadomain.Person, quotadomain.Photo, quotadomain.Person, quotadomain.Photo, quotadomain.Photo, quotadomain.Person}
+	for attempt := 0; attempt < 5; attempt++ {
+		clearQuotaKeys(t, f, "bucket", "cooldown", "rolling:interactive", "rolling:person", "rolling:photo")
+		start, err := f.redisClient.Time(f.ctx).Result()
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	for _, class := range []quotadomain.Class{quotadomain.Photo, quotadomain.Person} {
-		if permit, wait, err := f.governor.Acquire(f.ctx, f.keyID, class); err != nil || permit != nil || wait <= 0 {
-			t.Fatalf("call past burst (%s) = %v, wait %s, err %v; want denied by the shared burst of 5", class, permit, wait, err)
+		results := make([]struct {
+			granted bool
+			wait    time.Duration
+			err     error
+		}, len(classes))
+		for i, class := range classes {
+			permit, wait, acquireErr := f.governor.Acquire(f.ctx, f.keyID, class)
+			results[i].granted = permit != nil
+			results[i].wait = wait
+			results[i].err = acquireErr
 		}
+		end, err := f.redisClient.Time(f.ctx).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if start.Unix() != end.Unix() {
+			continue // A boundary resets the cap; measure again in one Redis second.
+		}
+		for i, result := range results {
+			if i < 4 && (result.err != nil || !result.granted) {
+				t.Fatalf("rate-limited call %d (%s) = %+v; want granted", i+1, classes[i], result)
+			}
+			if i >= 4 && (result.err != nil || result.granted || result.wait <= 0) {
+				t.Fatalf("call past rate cap %d (%s) = %+v; want denied", i+1, classes[i], result)
+			}
+		}
+		return
 	}
+	t.Fatal("could not measure six acquisitions within one Redis second")
 }
 
 func assertBackgroundHeld(t *testing.T, f *quotaHoldFixture) {

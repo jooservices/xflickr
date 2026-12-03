@@ -22,20 +22,24 @@ read error or invalid ceiling fails closed. Lowering the ceiling leaves existing
 grants in the ledger; they continue counting until they expire from the rolling
 60-minute window.
 
-This slice wires the stored default into the governor. It does not yet provide
-an admin edit API or UI, an audit record for admin changes, or an accurate
-effective-limit value from `GET /admin/quota`. Direct database changes are for
-integration tests only.
+Administrators use the API quota page or `PUT /admin/quota/settings` with
+`{"usable_hourly_quota":3200}` to change the global threshold (1–3,600).
+`PUT /admin/quota/keys/{id}` accepts `per_hour_limit`, `per_second_limit`, and
+`burst` (each 1–3,600) for a valid key. Both endpoints return 204 on success,
+400 for invalid values, and the key endpoint returns 404 for a missing or
+revoked key. `GET /admin/quota` returns the global threshold, each key's
+configured limits, and `limit`, the effective hourly ceiling. Config changes
+and their `audit_events` records commit atomically. The budget provider reads
+PostgreSQL on each grant, so new calls use the new values without a restart.
+Already granted calls remain counted in the rolling window.
 
 The bucket refills at the key's per-second rate and never holds more tokens
-than the key's burst. The defaults are a sustained refill rate of 4 per second
-and a burst of 5. One Redis clock second also never grants more calls than that
-burst. Refill during the same second used to be spendable immediately, so
-a full bucket plus the rest of the second granted `burst + per_second_rate - 1`
-calls (8 when the rate is 4 and the burst is 5). Those refilled tokens now stay
-in the bucket until a later second. The sustained rate is unchanged, and neither
-configured limit is raised. The script reads Redis `TIME`, so every process
-shares one clock.
+than the key's burst. The defaults are a rate of 4 requests per second and a
+stored-token burst of 5. A second guard permits at most the configured rate in
+each Redis clock second, so burst 5 never grants a fifth request in a 4/s
+second. Refills remain fractional; tokens left after the guard can be spent
+in later seconds. The script reads Redis `TIME`, so every process shares one
+clock.
 
 Every role acquires against the same key, `{prefix}quota:key:{id}:bucket`.
 The crawl, scheduler, API, and media roles do not keep separate buckets for
@@ -71,7 +75,7 @@ is at least 95 percent of this computed ceiling. Person callers blocked by
 recent photo demand retry no later than the marker's expiry.
 
 Returning photo work can use the unspent floor immediately, subject to the
-unchanged shared rate and clock-second burst cap. Already granted calls are
+shared rate and hard clock-second cap. Already granted calls are
 never revoked; renewed demand protects the full remaining photo share from
 further person calls, but cannot recover capacity already spent. Interactive
 calls continue to use the full hourly budget.

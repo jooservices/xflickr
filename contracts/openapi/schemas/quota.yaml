@@ -35,7 +35,7 @@ KeyQuota:
 AdminKeyQuota:
   type: object
   additionalProperties: false
-  required: [key_id, label, node, used, limit, state, trend]
+  required: [key_id, label, node, used, limit, configured_hourly_limit, per_second_limit, burst, state, trend]
   properties:
     key_id: { type: integer, format: int64 }
     user_id: { type: integer, format: int64 }
@@ -44,7 +44,14 @@ AdminKeyQuota:
       type: string
       description: Identifier of the node that reported the state.
     used: { type: integer, format: int64, minimum: 0 }
-    limit: { type: integer, format: int64, minimum: 1 }
+    limit:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Effective hourly grant ceiling after the global usable threshold and positive daily cap.
+    configured_hourly_limit: { type: integer, format: int64, minimum: 1 }
+    per_second_limit: { type: integer, format: int64, minimum: 1 }
+    burst: { type: integer, format: int64, minimum: 1 }
     reset_at: { type: string, format: date-time }
     state:
       type: string
@@ -57,8 +64,29 @@ AdminKeyQuota:
 AdminQuota:
   type: object
   additionalProperties: false
-  required: [keys]
+  required: [keys, usable_hourly_quota]
   properties:
+    usable_hourly_quota:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Global soft threshold; each key uses the smaller of this and its configured hourly limit.
     keys:
       type: array
       items: { $ref: '#/AdminKeyQuota' }
+
+UpdateAdminUsableQuotaRequest:
+  type: object
+  additionalProperties: false
+  required: [usable_hourly_quota]
+  properties:
+    usable_hourly_quota: { type: integer, format: int64, minimum: 1, maximum: 3600 }
+
+UpdateAdminKeyQuotaRequest:
+  type: object
+  additionalProperties: false
+  required: [per_hour_limit, per_second_limit, burst]
+  properties:
+    per_hour_limit: { type: integer, format: int64, minimum: 1, maximum: 3600 }
+    per_second_limit: { type: integer, format: int64, minimum: 1, maximum: 3600 }
+    burst: { type: integer, format: int64, minimum: 1, maximum: 3600 }

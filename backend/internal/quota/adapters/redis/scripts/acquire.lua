@@ -33,9 +33,8 @@ local second = tonumber(tokenData[3])
 local granted = tonumber(tokenData[4])
 if not tokens then tokens = burst end
 if not updated then updated = now end
--- Grants are capped per Redis clock second. Refill stays fractional so the
--- sustained rate does not change, but a full bucket plus refill inside the
--- same second would otherwise allow burst + rate - 1 grants (8 at 4/s, burst 5).
+-- The configured rate is also the hard Redis-clock-second cap. Burst only
+-- bounds stored tokens; it cannot grant a fifth call in a 4/s second.
 local thisSecond = math.floor(now / 1000)
 if second ~= thisSecond then
   second = thisSecond
@@ -43,7 +42,7 @@ if second ~= thisSecond then
 end
 tokens = math.min(burst, tokens + math.max(0, now - updated) * rate / 1000)
 local wait = 0
-if granted >= burst then
+if granted >= rate then
   wait = math.max(1, (second + 1) * 1000 - now)
 end
 if tokens < 1 then

@@ -7,7 +7,9 @@ import { adminSession, renderApp } from '../../../test/render';
 import { server } from '../../../test/server';
 
 const quota = (keys: unknown[], status = 200) =>
-  http.get('*/admin/quota', () => HttpResponse.json({ keys }, { status }));
+  http.get('*/admin/quota', () =>
+    HttpResponse.json({ keys, usable_hourly_quota: 3400 }, { status }),
+  );
 
 const key = {
   key_id: 42,
@@ -16,16 +18,111 @@ const key = {
   node: 'crawl-1',
   used: 900,
   limit: 3600,
+  configured_hourly_limit: 3600,
+  per_second_limit: 4,
+  burst: 5,
   reset_at: new Date(Date.now() + 60_000).toISOString(),
   state: 'cooling',
   trend: 'rising',
 };
 
 describe('API quota page', () => {
+  it('saves the global threshold and key limits, then refreshes the effective quota', async () => {
+    let usable = 3400;
+    let configured = 3600;
+    const saved: unknown[] = [];
+    server.use(
+      http.get('*/admin/quota', () =>
+        HttpResponse.json({
+          keys: [
+            { ...key, configured_hourly_limit: configured, limit: Math.min(usable, configured) },
+          ],
+          usable_hourly_quota: usable,
+        }),
+      ),
+      http.put('*/admin/quota/settings', async ({ request }) => {
+        const body = (await request.json()) as { usable_hourly_quota: number };
+        saved.push(body);
+        usable = body.usable_hourly_quota;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.put('*/admin/quota/keys/42', async ({ request }) => {
+        const body = (await request.json()) as { per_hour_limit: number };
+        saved.push(body);
+        configured = body.per_hour_limit;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderApp({ session: adminSession, path: '/admin/quota' });
+    expect(await screen.findByTestId('admin-quota-key-table')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Usable calls per hour' }), {
+      target: { value: '3200' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() =>
+      expect(screen.getByTestId('admin-quota-used')).toHaveTextContent('900 / 3,200'),
+    );
+    fireEvent.click(screen.getByText(/Key limits ·/));
+    expect(screen.getByText(/Calls per second is a hard cap/)).toBeVisible();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Configured hourly limit' }), {
+      target: { value: '3000' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]);
+    await waitFor(() =>
+      expect(screen.getByTestId('admin-quota-used')).toHaveTextContent('900 / 3,000'),
+    );
+    expect(saved).toEqual([
+      { usable_hourly_quota: 3200 },
+      { per_hour_limit: 3000, per_second_limit: 4, burst: 5 },
+    ]);
+  });
+
+  it('keeps quota fields fixed while a save is pending', async () => {
+    let release: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      quota([key]),
+      http.put('*/admin/quota/settings', async () => {
+        await pending;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderApp({ session: adminSession, path: '/admin/quota' });
+    expect(await screen.findByTestId('admin-quota-key-row')).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Key limits ·/));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect(screen.getByRole('spinbutton', { name: 'Usable calls per hour' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Configured hourly limit' })).toBeEnabled();
+    release?.();
+    await waitFor(() =>
+      expect(screen.getByRole('spinbutton', { name: 'Usable calls per hour' })).toBeEnabled(),
+    );
+
+    let releaseKey: (() => void) | undefined;
+    const pendingKey = new Promise<void>((resolve) => {
+      releaseKey = resolve;
+    });
+    server.use(
+      http.put('*/admin/quota/keys/42', async () => {
+        await pendingKey;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]);
+    expect(screen.getByRole('spinbutton', { name: 'Configured hourly limit' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Calls per second' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Burst capacity' })).toBeDisabled();
+    releaseKey?.();
+    await waitFor(() =>
+      expect(screen.getByRole('spinbutton', { name: 'Configured hourly limit' })).toBeEnabled(),
+    );
+  });
   it('loads the generated quota operation without a caller signal', async () => {
     server.use(quota([key]));
 
-    await expect(loadAdminQuota()).resolves.toEqual({ keys: [key] });
+    await expect(loadAdminQuota()).resolves.toEqual({ keys: [key], usable_hourly_quota: 3400 });
   });
 
   it('renders live per-key usage, a bounded progress bar, state and reset', async () => {
@@ -48,9 +145,7 @@ describe('API quota page', () => {
     ).toBeInTheDocument();
     expect(within(table).getByTestId('admin-quota-cooldown').textContent).toMatch(/^in /);
     expect(
-      screen.getByText(
-        'Lane totals, burst values and key controls are not included in the available API response.',
-      ),
+      screen.getByText('Lane totals are not included in the available API response.'),
     ).toBeInTheDocument();
     expect(screen.getByTestId('admin-quota-node-table')).toHaveTextContent(
       'Per-node quota data is not included',
@@ -74,7 +169,7 @@ describe('API quota page', () => {
     server.use(
       http.get('*/admin/quota', async () => {
         await pending;
-        return HttpResponse.json({ keys: [key] });
+        return HttpResponse.json({ usable_hourly_quota: 3400, keys: [key] });
       }),
     );
     renderApp({ session: adminSession, path: '/admin/quota' });
@@ -94,7 +189,7 @@ describe('API quota page', () => {
       server.use(
         http.get('*/admin/quota', () => {
           calls += 1;
-          return HttpResponse.json({ keys: [{ ...key, used }] });
+          return HttpResponse.json({ usable_hourly_quota: 3400, keys: [{ ...key, used }] });
         }),
       );
       renderApp({ session: adminSession, path: '/admin/quota' });
@@ -133,14 +228,15 @@ describe('API quota page', () => {
     server.use(
       http.get('*/admin/quota', async ({ request }) => {
         calls += 1;
-        if (calls === 1) return HttpResponse.json({ keys: [{ ...key, used: 100 }] });
+        if (calls === 1)
+          return HttpResponse.json({ usable_hourly_quota: 3400, keys: [{ ...key, used: 100 }] });
         if (calls === 2) {
           requestSignal = request.signal;
           await lateResponseGate;
           lateResponseReturned = true;
-          return HttpResponse.json({ keys: [{ ...key, used: 250 }] });
+          return HttpResponse.json({ usable_hourly_quota: 3400, keys: [{ ...key, used: 250 }] });
         }
-        return HttpResponse.json({ keys: [{ ...key, used: 400 }] });
+        return HttpResponse.json({ usable_hourly_quota: 3400, keys: [{ ...key, used: 400 }] });
       }),
     );
     renderApp({ session: adminSession, path: '/admin/quota' });
@@ -194,9 +290,9 @@ describe('API quota page', () => {
             requestSignal = request.signal;
             await initialRequestGate;
             initialResponseReturned = true;
-            return HttpResponse.json({ keys: [{ ...key, used: 100 }] });
+            return HttpResponse.json({ usable_hourly_quota: 3400, keys: [{ ...key, used: 100 }] });
           }
-          return HttpResponse.json({ keys: [{ ...key, used: 200 }] });
+          return HttpResponse.json({ usable_hourly_quota: 3400, keys: [{ ...key, used: 200 }] });
         }),
       );
       renderApp({ session: adminSession, path: '/admin/quota', locale });
@@ -246,7 +342,7 @@ describe('API quota page', () => {
           calls += 1;
           return calls === 1
             ? new HttpResponse(null, { status: 503 })
-            : HttpResponse.json({ keys: [key] });
+            : HttpResponse.json({ usable_hourly_quota: 3400, keys: [key] });
         }),
       );
 
@@ -287,7 +383,10 @@ describe('API quota page', () => {
           calls += 1;
           return calls === 2
             ? new HttpResponse(null, { status: 500 })
-            : HttpResponse.json({ keys: [{ ...key, used: calls * 100 }] });
+            : HttpResponse.json({
+                usable_hourly_quota: 3400,
+                keys: [{ ...key, used: calls * 100 }],
+              });
         }),
       );
       renderApp({ session: adminSession, path: '/admin/quota' });
@@ -308,7 +407,10 @@ describe('API quota page', () => {
     let used = 100;
     server.use(
       http.get('*/admin/quota', () =>
-        HttpResponse.json({ keys: [{ ...key, used, state: 'ok', reset_at: undefined }] }),
+        HttpResponse.json({
+          usable_hourly_quota: 3400,
+          keys: [{ ...key, used, state: 'ok', reset_at: undefined }],
+        }),
       ),
     );
     renderApp({ session: adminSession, path: '/admin/quota' });
@@ -365,7 +467,8 @@ describe('API quota page', () => {
     server.use(
       http.get('*/admin/quota', () => {
         calls += 1;
-        if (calls === 1 || calls > 2) return HttpResponse.json({ keys: [] });
+        if (calls === 1 || calls > 2)
+          return HttpResponse.json({ usable_hourly_quota: 3400, keys: [] });
         return new HttpResponse(null, { status: 500 });
       }),
     );
@@ -389,7 +492,7 @@ describe('API quota page', () => {
         calls += 1;
         return calls === 1
           ? new HttpResponse(null, { status: 500 })
-          : HttpResponse.json({ keys: [key] });
+          : HttpResponse.json({ usable_hourly_quota: 3400, keys: [key] });
       }),
     );
     renderApp({ session: adminSession, path: '/admin/quota' });
@@ -405,7 +508,7 @@ describe('API quota page', () => {
       http.get('*/admin/quota', () => {
         calls += 1;
         return calls === 1
-          ? HttpResponse.json({ keys: [key] })
+          ? HttpResponse.json({ usable_hourly_quota: 3400, keys: [key] })
           : new HttpResponse(null, { status: 500 });
       }),
     );

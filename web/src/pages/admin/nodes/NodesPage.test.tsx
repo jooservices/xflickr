@@ -13,6 +13,9 @@ const key = (overrides: Partial<AdminKeyQuota> = {}): AdminKeyQuota => ({
   node: 'reporting-node-1',
   used: 900,
   limit: 3600,
+  configured_hourly_limit: 3600,
+  per_second_limit: 4,
+  burst: 5,
   state: 'cooling',
   trend: 'rising',
   ...overrides,
@@ -29,7 +32,9 @@ describe('cluster nodes page', () => {
       subtitle: 'Nhãn khóa, mã khóa, người dùng và trạng thái quota hiện tại.',
     },
   ])('describes the displayed quota data in $locale', async ({ locale, subtitle }) => {
-    server.use(http.get('*/admin/quota', () => HttpResponse.json({ keys: [] })));
+    server.use(
+      http.get('*/admin/quota', () => HttpResponse.json({ usable_hourly_quota: 3400, keys: [] })),
+    );
     renderApp({ session: adminSession, path: '/admin/nodes', locale });
 
     expect(await screen.findByText(subtitle)).toBeInTheDocument();
@@ -39,6 +44,7 @@ describe('cluster nodes page', () => {
     server.use(
       http.get('*/admin/quota', () =>
         HttpResponse.json({
+          usable_hourly_quota: 3400,
           keys: [
             key({ state: 'ok' }),
             key({ key_id: 43, label: 'Photo sync', state: 'cooling' }),
@@ -80,7 +86,7 @@ describe('cluster nodes page', () => {
           await pending;
           return new HttpResponse(null, { status: 503 });
         }
-        return HttpResponse.json({ keys: [] });
+        return HttpResponse.json({ usable_hourly_quota: 3400, keys: [] });
       }),
     );
     renderApp({ session: adminSession, path: '/admin/nodes' });
@@ -106,10 +112,13 @@ describe('cluster nodes page', () => {
       http.get('*/admin/quota', () => {
         calls += 1;
         return calls === 1
-          ? HttpResponse.json({ keys: [key({ label: 'Retained key' })] })
+          ? HttpResponse.json({ usable_hourly_quota: 3400, keys: [key({ label: 'Retained key' })] })
           : calls === 2
             ? new HttpResponse(null, { status: 500 })
-            : HttpResponse.json({ keys: [key({ label: 'Updated key' })] });
+            : HttpResponse.json({
+                usable_hourly_quota: 3400,
+                keys: [key({ label: 'Updated key' })],
+              });
       }),
     );
     renderApp({ session: adminSession, path: '/admin/nodes' });
@@ -134,7 +143,10 @@ describe('cluster nodes page', () => {
       http.get('*/admin/quota', () => {
         calls += 1;
         return calls === 1
-          ? HttpResponse.json({ keys: [key({ label: 'Private quota row' })] })
+          ? HttpResponse.json({
+              usable_hourly_quota: 3400,
+              keys: [key({ label: 'Private quota row' })],
+            })
           : new HttpResponse(null, { status: 403 });
       }),
     );
@@ -165,7 +177,10 @@ describe('cluster nodes page', () => {
     server.use(
       http.get('*/admin/quota', () => {
         calls += 1;
-        return HttpResponse.json({ keys: [key({ label: 'One-time snapshot' })] });
+        return HttpResponse.json({
+          usable_hourly_quota: 3400,
+          keys: [key({ label: 'One-time snapshot' })],
+        });
       }),
     );
     const app = renderApp({ session: adminSession, path: '/admin/nodes' });
@@ -190,6 +205,7 @@ describe('cluster nodes page', () => {
         http.get('*/admin/quota', () => {
           calls += 1;
           return HttpResponse.json({
+            usable_hourly_quota: 3400,
             keys: [key({ label: calls === 1 ? 'First snapshot' : 'Resumed snapshot' })],
           });
         }),

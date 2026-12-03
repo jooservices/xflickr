@@ -10,6 +10,9 @@ const quotaKey = (id: number, state: 'ok' | 'cooling' | 'exhausted') => ({
   node: 'node-1',
   used: 10,
   limit: 3600,
+  configured_hourly_limit: 3600,
+  per_second_limit: 4,
+  burst: 5,
   state,
   trend: 'steady',
 });
@@ -19,6 +22,7 @@ describe('admin overview page', () => {
     server.use(
       http.get('*/admin/quota', () =>
         HttpResponse.json({
+          usable_hourly_quota: 3400,
           keys: [quotaKey(1, 'ok'), quotaKey(2, 'exhausted'), quotaKey(3, 'exhausted')],
         }),
       ),
@@ -37,6 +41,7 @@ describe('admin overview page', () => {
     server.use(
       http.get('*/admin/quota', () =>
         HttpResponse.json({
+          usable_hourly_quota: 3400,
           keys: [
             quotaKey(1, 'ok'),
             { ...quotaKey(2, 'cooling'), used: 3600 },
@@ -75,7 +80,7 @@ describe('admin overview page', () => {
       http.get('*/admin/quota', () => {
         requests += 1;
         return requests === 1
-          ? HttpResponse.json({ keys: [quotaKey(1, 'exhausted')] })
+          ? HttpResponse.json({ usable_hourly_quota: 3400, keys: [quotaKey(1, 'exhausted')] })
           : HttpResponse.json({ code: 'unavailable' }, { status: 503 });
       }),
     );
@@ -91,7 +96,9 @@ describe('admin overview page', () => {
   });
 
   it('renders the Vietnamese labels', async () => {
-    server.use(http.get('*/admin/quota', () => HttpResponse.json({ keys: [] })));
+    server.use(
+      http.get('*/admin/quota', () => HttpResponse.json({ usable_hourly_quota: 3400, keys: [] })),
+    );
     renderApp({ session: adminSession, path: '/admin', locale: 'vi' });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Tổng quan' })).toBeInTheDocument();

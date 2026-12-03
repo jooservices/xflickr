@@ -166,6 +166,12 @@ func TestStrictHandlerLeavesQuotaToQuota(t *testing.T) {
 	if _, err := handler.GetAdminQuota(t.Context(), gen.GetAdminQuotaRequestObject{}); !errors.Is(err, errQuotaServedByQuota) {
 		t.Fatalf("admin quota error=%v", err)
 	}
+	if _, err := handler.UpdateAdminUsableQuota(t.Context(), gen.UpdateAdminUsableQuotaRequestObject{}); !errors.Is(err, errQuotaServedByQuota) {
+		t.Fatalf("admin usable quota error=%v", err)
+	}
+	if _, err := handler.UpdateAdminKeyQuota(t.Context(), gen.UpdateAdminKeyQuotaRequestObject{}); !errors.Is(err, errQuotaServedByQuota) {
+		t.Fatalf("admin key quota error=%v", err)
+	}
 	if _, err := handler.GetAdminCallStats(t.Context(), gen.GetAdminCallStatsRequestObject{}); !errors.Is(err, errQuotaServedByQuota) {
 		t.Fatalf("admin call stats error=%v", err)
 	}

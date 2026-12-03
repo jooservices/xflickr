@@ -87,8 +87,8 @@ func TestIdlePhotoLaneSimulatedHour(t *testing.T) {
 	for sec := 0; sec < 3600; sec++ {
 		server.SetTime(start.Add(time.Duration(sec) * time.Second))
 		grants := drainLane(t, g, domain.Person)
-		if grants > int(budget.Burst) {
-			t.Fatalf("second %d granted %d above burst %d", sec, grants, budget.Burst)
+		if grants > int(budget.PerSecondRate) {
+			t.Fatalf("second %d granted %d above rate %d", sec, grants, budget.PerSecondRate)
 		}
 		total += grants
 	}
@@ -96,7 +96,7 @@ func TestIdlePhotoLaneSimulatedHour(t *testing.T) {
 	if total > ceiling || float64(total) < 0.95*float64(ceiling) {
 		t.Fatalf("hour granted %d; ceiling %d", total, ceiling)
 	}
-	t.Logf("person grants %d / ceiling %d, no second above burst %d", total, ceiling, budget.Burst)
+	t.Logf("person grants %d / ceiling %d, no second above rate %d", total, ceiling, budget.PerSecondRate)
 }
 
 func TestPersonRetriesWhenPhotoDemandExpires(t *testing.T) {
