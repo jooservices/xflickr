@@ -102,19 +102,12 @@ func TestHeartbeatQueriesUseIndexes(t *testing.T) {
 	defer cancel()
 	const fixtureSize = 10_000
 	prefix := fmt.Sprintf("heartbeat-plan-%d", time.Now().UnixNano())
-	names := make([]string, fixtureSize)
 	name := fmt.Sprintf("%s-00000", prefix)
-	names[0] = name
 	service := clusterapp.Nodes{Repository: clusterpostgres.New(pool)}
 	_, token, err := service.Create(ctx, name, []string{"crawl"})
 	if err != nil {
 		t.Fatalf("create plan target node: %v", err)
 	}
-	for index := 1; index < fixtureSize; index++ {
-		names[index] = fmt.Sprintf("%s-%05d", prefix, index)
-	}
-	cleanupHeartbeatNodes(t, pool, names)
-
 	command, err := pool.Exec(ctx, `
 INSERT INTO nodes (name, roles, state, token_hash)
 SELECT $1 || '-' || lpad(fixture.id::text, 5, '0'), ARRAY['crawl'], 'offline',

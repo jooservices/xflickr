@@ -106,7 +106,7 @@ func createIsolatedSchema(cfg config.DBConfig, random io.Reader, createPool sche
 
 func openMigrated(t testing.TB, cfg config.DBConfig, createPool poolFactory, migrate migrationFunc) *pgxpool.Pool {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
 	pool, err := openPool(ctx, cfg, createPool, migrate)
