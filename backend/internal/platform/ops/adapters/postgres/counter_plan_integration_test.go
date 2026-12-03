@@ -58,7 +58,11 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 	queries := []string{workItemStateCountsSQL, riverJobStateCountsSQL, failureCountSQL, pendingWorkSQL, photoSizesJobsSQL}
 	baseScan := regexp.MustCompile(`Seq Scan on (work_items|river_job)(\s|$)`)
 	for _, query := range queries {
-		rows, err := tx.Query(ctx, "EXPLAIN (FORMAT TEXT) "+query)
+		var beforeSeq, beforeIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, FORMAT TEXT) "+query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,6 +82,14 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 			t.Fatal(err)
 		}
 		rows.Close()
+		var afterSeq, afterIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("health work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
+		if afterSeq != beforeSeq {
+			t.Fatal("health query sequentially scanned work_items")
+		}
 	}
 	// A future-heavy backlog must not make the request scan every matching row.
 	for _, due := range []bool{false, true} {
@@ -86,9 +98,21 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		var beforeSeq, beforeIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+			t.Fatal(err)
+		}
 		var raw []byte
 		if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+pendingWorkSQL).Scan(&raw); err != nil {
 			t.Fatal(err)
+		}
+		var afterSeq, afterIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("health pending due=%t work_items delta: seq_scan=%d idx_scan=%d", due, afterSeq-beforeSeq, afterIdx-beforeIdx)
+		if afterSeq != beforeSeq {
+			t.Fatal("health pending query sequentially scanned work_items")
 		}
 		var plans []struct {
 			Plan struct {
@@ -103,5 +127,20 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 		if blocks >= 500 {
 			t.Fatalf("health query with due=%t touched %d blocks, want fewer than 500", due, blocks)
 		}
+	}
+	var beforeSeq, beforeIdx int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Store{Pool: tx}).Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var afterSeq, afterIdx int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("health snapshot work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
+	if afterSeq != beforeSeq {
+		t.Fatal("health snapshot sequentially scanned work_items")
 	}
 }

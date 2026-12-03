@@ -577,9 +577,46 @@ combined budget of two per minute. This replays the constituent SQL statements
 in a test transaction, not a live scheduler minute with concurrent traffic.
 The same fixture then ran actual `Pump`, `Reclaim` and `RescorePendingBatch`
 calls for three ticks using nested transactions: their combined work-item
-`seq_scan` deltas were **0, 0, 0**, and `idx_scan` deltas were **520, 516,
-516**. This covers the active scheduler path while keeping fixture changes
+`seq_scan` deltas were **0, 0, 0**, and `idx_scan` deltas were **521, 517,
+517**. This covers the active scheduler path while keeping fixture changes
 isolated; it still does not model concurrent production traffic.
+The crawl cycle's actual `ScheduleNext` and `ScheduleContacts` calls, with a
+connected account and 100 interests, recorded `seq_scan` deltas **0, 0, 0**
+and `idx_scan` deltas **4, 3, 3** across three ticks on a 400,000-row
+fixture. Thus the measured recurring scheduler and cycle statements together
+produce zero work-item sequential scans per tick. The separate startup/hourly
+reconciler adds one full scan when it runs, within the two-scans-per-minute
+fixture budget even in a minute containing a reconcile pass.
+
+The following inventory covers the work-item reads and writes in the request
+and loop paths sampled on that fixture. Deltas use `pg_stat_xact_user_tables`
+around the actual repository calls unless marked SQL replay. All listed
+request calls had **zero** `work_items` sequential scans; frequency varies with
+traffic, so their index-scan counts are per call, not per minute.
+
+| Path | Calls measured | `work_items` seq / idx scans |
+| --- | --- | --- |
+| Scheduler loop | `Pump`, `Reclaim`, `RescorePendingBatch` over three ticks | 0 / 521, 0 / 517, 0 / 517 |
+| Crawl cycle | `ScheduleNext`, `ScheduleContacts` over three ticks | 0 / 4, 0 / 3, 0 / 3 |
+| Crawl status | facet and lane with no paused interests; lane with 100 paused interests | 0 / 0, 0 / 0, 0 / 100 |
+| Crawl controls | star, select | 0 / 1 each |
+| Crawl page | load, start, stamp, lock, duplicate/reopen enqueue, advance over three ticks | 0 / 9 each tick |
+| Crawl stop | stop by user, stop by API key | 0 / 1 each |
+| Crawl completion | defer, fail, finish, page finish | 0 / 1 each |
+| Schedule request | duplicate enqueue, advance page | 0 / 1 each |
+| Queue/status requests | user queue, admin queue, publish queue state | 0 / 0, 0 / 1, 0 / 0 |
+| Health requests | five health query shapes, pending due/not due, full snapshot | 0 / 0–2 per query; 0 / 2 for snapshot |
+| Quota and admin | completed/hour, requeue by ID, requeue all failed | 0 / 1 each |
+| Startup/hourly maintenance | counter reconciliation, one pass | 1 / 0 |
+
+The on-demand checkpoint repair command is outside the scheduler/request
+minute. It uses bounded keyset batches and work-item lookups by the existing
+dedupe key; its plan is covered by the checkpoint-repair integration test.
+The fixture verifies sampled branches, not every possible traffic mix. The
+one-scan reconciler plus zero-scan sampled recurring loops yields **one**
+work-item sequential scan in a minute containing one reconciliation pass,
+against the ticket budget of at most two. This is a fixture result and does
+not assert a production rate without production observation.
 
 | Statement group | `seq_scan` delta | `idx_scan` delta |
 | --- | ---: | ---: |
@@ -590,6 +627,7 @@ isolated; it still does not model concurrent production traffic.
 | Pump pending claim | 0 | 1 |
 | Pending rescore (500-item batch) | 0 | 503 |
 | Expired-selection rescore | 0 | 2 |
+| Request person rescore | 0 | 6 |
 | Reclaim self-heal | 0 | 5 |
 
 The startup/hourly counter reconciler intentionally checks the base table:

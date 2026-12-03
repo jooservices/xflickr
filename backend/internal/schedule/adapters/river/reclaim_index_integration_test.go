@@ -190,6 +190,11 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 			args: rescoreArgs,
 		},
 		{
+			name: "request person rescore",
+			sql:  rescoreSQL(`WHERE w2.state='pending' AND w2.user_id=$7 AND w2.subject_key=$8`),
+			args: []any{10, 100, 20, 4, 5, 0.1, userID, suffix + "-9"},
+		},
+		{
 			name:          "Reclaim self-heal update",
 			sql:           reclaimSelfHealSQL,
 			args:          []any{now, now.Add(-SelfHealAfter), 100},
@@ -277,8 +282,8 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansAfter); err != nil {
 			t.Fatal(err)
 		}
-		if delta := seqScansAfter - seqScansBefore; delta > 2 {
-			t.Errorf("tick %d pump, reclaim and rescore statements caused %d work_items sequential scans, want at most 2", tick, delta)
+		if delta := seqScansAfter - seqScansBefore; delta != 0 {
+			t.Errorf("tick %d pump, reclaim and rescore statements caused %d work_items sequential scans, want zero", tick, delta)
 		}
 		t.Logf("tick %d pump, reclaim and rescore work_items seq_scan delta=%d", tick, seqScansAfter-seqScansBefore)
 	}
@@ -304,8 +309,8 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 			t.Fatal(err)
 		}
 		t.Logf("actual tick %d work_items delta: seq_scan=%d idx_scan=%d", tick, afterSeq-beforeSeq, afterIdx-beforeIdx)
-		if delta := afterSeq - beforeSeq; delta > 2 {
-			t.Fatalf("actual tick %d scanned work_items %d times, want at most two", tick, delta)
+		if delta := afterSeq - beforeSeq; delta != 0 {
+			t.Fatalf("actual tick %d scanned work_items %d times, want zero", tick, delta)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jooservices/xflickr/internal/platform/config"
 	"github.com/jooservices/xflickr/internal/platform/db/dbtest"
+	"github.com/jooservices/xflickr/internal/schedule/domain"
 )
 
 func TestCounterReconcileUsesOneScheduledWorkItemsScanOn400k(t *testing.T) {
@@ -61,4 +63,35 @@ func TestCounterReconcileUsesOneScheduledWorkItemsScanOn400k(t *testing.T) {
 	if delta := afterSeq - beforeSeq; delta > 1 {
 		t.Fatalf("hourly reconcile scanned work_items %d times, want at most one", delta)
 	}
+	measure := func(name string, run func() error) {
+		t.Helper()
+		var beforeSeq, beforeIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+			t.Fatal(err)
+		}
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+		var afterSeq, afterIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("schedule %s work_items delta: seq_scan=%d idx_scan=%d", name, afterSeq-beforeSeq, afterIdx-beforeIdx)
+		if afterSeq != beforeSeq {
+			t.Fatalf("schedule %s sequentially scanned work_items", name)
+		}
+	}
+	measure("enqueue duplicate", func() error {
+		return Enqueue(ctx, tx, domain.WorkItem{Kind: "sync_person", SubjectKey: fmt.Sprintf("reconcile-plan-%d-1", userID), UserID: &userID})
+	})
+	var workID int64
+	if err := tx.QueryRow(ctx, `SELECT id FROM work_items WHERE user_id=$1 AND kind='sync_person' LIMIT 1`, userID).Scan(&workID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE work_items SET state='running' WHERE id=$1`, workID); err != nil {
+		t.Fatal(err)
+	}
+	measure("advance page", func() error {
+		return Advance(ctx, tx, workID, json.RawMessage(`{"page":2,"method":"flickr.people.getPhotos"}`))
+	})
 }
