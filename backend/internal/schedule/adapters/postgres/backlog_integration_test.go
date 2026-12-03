@@ -141,6 +141,55 @@ func TestBacklogConcurrentDedupeAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestEnqueueSkipsUnchangedWorkItemWrites(t *testing.T) {
+	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
+		t.Skip("run with the isolated worktree database")
+	}
+	pool := openBacklogPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	subject := fmt.Sprintf("enqueue-noop-%d", time.Now().UnixNano())
+	var userID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO users(email,password_hash,role) VALUES($1,'unused','user') RETURNING id`, subject+"@example.test").Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	item := domain.WorkItem{Kind: "person", SubjectKey: subject, UserID: &userID}
+	if err := postgres.Enqueue(ctx, tx, item); err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	for range 1000 {
+		if err := postgres.Enqueue(ctx, tx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var after int64
+	if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("1000 unchanged enqueue calls updated %d rows, want zero", after-before)
+	}
+	item.PriorityBase = 10
+	if err := postgres.Enqueue(ctx, tx, item); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before+1 {
+		t.Fatalf("priority increase updated %d rows, want one", after-before)
+	}
+}
+
 func TestEnqueueDoesNotRestoreExpiredSelectionBonus(t *testing.T) {
 	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
 		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use the shared worktree database")
