@@ -552,6 +552,10 @@ func TestRescorePersonReordersBacklog(t *testing.T) {
 	if err != nil || count != 1 {
 		t.Fatalf("RescorePerson() count=%d err=%v", count, err)
 	}
+	count, err = (scheduleriver.Store{Pool: pool}).RescorePerson(ctx, userID, suffix+"-b", weights, 0)
+	if err != nil || count != 0 {
+		t.Fatalf("unchanged RescorePerson() count=%d err=%v, want zero writes", count, err)
+	}
 	var a, b float64
 	if err := pool.QueryRow(ctx, `SELECT (SELECT score FROM work_items WHERE subject_key=$1),(SELECT score FROM work_items WHERE subject_key=$2)`, suffix+"-a", suffix+"-b").Scan(&a, &b); err != nil {
 		t.Fatal(err)

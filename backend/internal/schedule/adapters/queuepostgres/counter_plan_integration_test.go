@@ -105,14 +105,29 @@ func TestQueueReadsAvoidBaseTableScansOn400kRows(t *testing.T) {
 	}
 	checked := &checkedQueueDB{queueDB: poolAdapter{pool: tx}, tx: tx, t: t}
 	store := &Store{pool: checked}
-	if _, err := store.UserQueue(ctx, userID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.AdminQueue(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.PublishQueueState(ctx); err != nil {
-		t.Fatal(err)
+	for _, request := range []struct {
+		name string
+		run  func() error
+	}{
+		{"user queue", func() error { _, err := store.UserQueue(ctx, userID); return err }},
+		{"admin queue", func() error { _, err := store.AdminQueue(ctx); return err }},
+		{"queue publisher", func() error { return store.PublishQueueState(ctx) }},
+	} {
+		var beforeSeq, beforeIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
+			t.Fatal(err)
+		}
+		if err := request.run(); err != nil {
+			t.Fatal(err)
+		}
+		var afterSeq, afterIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s work_items delta: seq_scan=%d idx_scan=%d", request.name, afterSeq-beforeSeq, afterIdx-beforeIdx)
+		if afterSeq != beforeSeq {
+			t.Fatalf("%s sequentially scanned work_items", request.name)
+		}
 	}
 	if checked.checked < 6 {
 		t.Fatalf("checked %d queue SQL statements, want at least 6", checked.checked)

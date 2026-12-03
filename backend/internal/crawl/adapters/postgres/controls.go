@@ -42,6 +42,37 @@ func (p controlPool) Exec(ctx context.Context, q string, args ...any) error {
 
 var errControlsDatabaseRequired = errors.New("crawl: control database is required")
 
+// These existing controlDB reads stay inline because the adapter's row surface
+// does not match sqlc's pgx rows; JOOXF-439 owns that migration.
+const facetStatusSQL = `SELECT kind,sum(total)::bigint,
+  COALESCE(sum(total) FILTER (WHERE state='done'),0)::bigint,
+  COALESCE(sum(total) FILTER (WHERE state IN ('pending','ready','running','waiting')),0)::bigint,
+  COALESCE(sum(total) FILTER (WHERE state='failed'),0)::bigint
+FROM work_item_counters WHERE user_id=$1
+GROUP BY kind HAVING sum(total)>0 ORDER BY kind`
+
+const laneStatusSQL = `WITH paused AS MATERIALIZED (
+  SELECT CASE WHEN w.kind ILIKE '%size%' THEN 'sizes' ELSE 'person' END AS lane
+  FROM crawl_interests ci
+  CROSS JOIN LATERAL (
+    SELECT kind FROM work_items w
+    WHERE w.user_id=ci.user_id AND w.subject_key=ci.person_nsid
+      AND w.state IN ('pending','ready','running','waiting')
+    OFFSET 0
+  ) w
+  WHERE ci.user_id=$1 AND ci.paused_at IS NOT NULL
+), paused_by_lane AS (
+  SELECT lane,count(*) AS total FROM paused GROUP BY lane
+)
+SELECT c.lane,
+  COALESCE(sum(c.total) FILTER (WHERE c.state='pending'),0)::bigint,
+  COALESCE(sum(c.total) FILTER (WHERE c.state IN ('ready','running')),0)::bigint,
+  COALESCE(sum(c.total) FILTER (WHERE c.state='waiting'),0)::bigint,
+  COALESCE(p.total,0)::bigint
+FROM work_item_counters c LEFT JOIN paused_by_lane p ON p.lane=c.lane
+WHERE c.user_id=$1 AND c.state IN ('pending','ready','running','waiting')
+GROUP BY c.lane,p.total HAVING sum(c.total)>0 ORDER BY c.lane`
+
 // Controls persists crawl status and per-contact controls.
 type Controls struct{ pool controlDB }
 
@@ -94,7 +125,7 @@ func (r *Controls) depthStatus(ctx context.Context, userID int64) ([]app.DepthCo
 
 func (r *Controls) facetStatus(ctx context.Context, userID int64) ([]app.FacetProgress, error) {
 	result := make([]app.FacetProgress, 0)
-	facetRows, err := r.pool.Query(ctx, `SELECT kind,count(*),count(*) FILTER(WHERE state='done'),count(*) FILTER(WHERE state IN ('pending','ready','running','waiting')),count(*) FILTER(WHERE state='failed') FROM work_items WHERE user_id=$1 GROUP BY kind ORDER BY kind`, userID)
+	facetRows, err := r.pool.Query(ctx, facetStatusSQL, userID)
 	if err != nil {
 		return nil, fmt.Errorf("crawl: query facet status: %w", err)
 	}
@@ -116,7 +147,7 @@ func (r *Controls) facetStatus(ctx context.Context, userID int64) ([]app.FacetPr
 
 func (r *Controls) laneStatus(ctx context.Context, userID int64) ([]app.LaneStatus, error) {
 	result := make([]app.LaneStatus, 0)
-	laneRows, err := r.pool.Query(ctx, `SELECT lane, count(*) FILTER(WHERE state='pending'), count(*) FILTER(WHERE state IN ('ready','running')), count(*) FILTER(WHERE state='waiting'), count(*) FILTER(WHERE paused) FROM (SELECT CASE WHEN kind ILIKE '%size%' THEN 'sizes' ELSE 'person' END lane,state,EXISTS(SELECT 1 FROM crawl_interests ci WHERE ci.user_id=work_items.user_id AND ci.person_nsid=work_items.subject_key AND ci.paused_at IS NOT NULL) paused FROM work_items WHERE user_id=$1 AND state IN ('pending','ready','running','waiting')) backlog GROUP BY lane ORDER BY lane`, userID)
+	laneRows, err := r.pool.Query(ctx, laneStatusSQL, userID)
 	if err != nil {
 		return nil, fmt.Errorf("crawl: query lane status: %w", err)
 	}

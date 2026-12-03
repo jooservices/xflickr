@@ -27,6 +27,11 @@ type CallLog struct{ Pool queryPool }
 
 var _ app.CallLog = CallLog{}
 
+// Existing inline SQL remains on queryPool until JOOXF-439 migrates this adapter to sqlc.
+const completedPerHourSQL = `SELECT date_trunc('hour', updated_at),
+  count(*) FILTER (WHERE kind='photos'), count(*) FILTER (WHERE kind='person')
+FROM work_items WHERE state='done' AND updated_at >= $1 GROUP BY 1 ORDER BY 1`
+
 // Usage counts a key's logged calls since the given time, by class.
 func (c CallLog) Usage(ctx context.Context, keyID int64, since time.Time) (app.CallUsage, error) {
 	if c.Pool == nil || ctx == nil || keyID <= 0 {
@@ -175,7 +180,7 @@ func (c CallLog) Stats(ctx context.Context, window string) (app.CallStats, error
 	if err != nil {
 		return app.CallStats{}, err
 	}
-	out.CompletedPerHour, err = readCallStatsRows(ctx, c.Pool, since, "completed work", `SELECT date_trunc('hour', updated_at), count(*) FILTER (WHERE kind='photos'), count(*) FILTER (WHERE kind='person') FROM work_items WHERE state='done' AND updated_at >= $1 GROUP BY 1 ORDER BY 1`, func(rows pgx.Rows) (app.CallCompletedHour, error) {
+	out.CompletedPerHour, err = readCallStatsRows(ctx, c.Pool, since, "completed work", completedPerHourSQL, func(rows pgx.Rows) (app.CallCompletedHour, error) {
 		var row app.CallCompletedHour
 		err := rows.Scan(&row.Hour, &row.Photos, &row.People)
 		return row, err

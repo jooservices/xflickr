@@ -86,13 +86,26 @@ const (
 // Requeue returns failed work items (all when ids is empty) to pending with
 // attempts reset. Rows keep their payload; the normal pump and quota gate
 // dispatch them. It reports how many rows were requeued.
+// These existing inline updates use separate shapes so the all-failed request
+// can use its partial index even after PostgreSQL chooses a generic plan.
+const requeueAllSQL = `UPDATE work_items SET state='pending', attempts=0, not_before=$1, lease_expires_at=NULL, last_error=NULL, updated_at=$1
+	WHERE state='failed'`
+
+const requeueIDsSQL = `UPDATE work_items SET state='pending', attempts=0, not_before=$1, lease_expires_at=NULL, last_error=NULL, updated_at=$1
+	WHERE state='failed' AND id = ANY($2::bigint[])`
+
 func (s Store) Requeue(ctx context.Context, ids []int64, now time.Time) (int, error) {
 	db := s.backend()
 	if db == nil {
 		return 0, errors.New("schedule: requeue database is required")
 	}
-	tag, err := db.Exec(ctx, `UPDATE work_items SET state='pending', attempts=0, not_before=$1, lease_expires_at=NULL, last_error=NULL, updated_at=$1
-		WHERE state='failed' AND (coalesce(cardinality($2::bigint[]), 0) = 0 OR id = ANY($2))`, now, ids)
+	query := requeueAllSQL
+	args := []any{now}
+	if len(ids) != 0 {
+		query = requeueIDsSQL
+		args = append(args, ids)
+	}
+	tag, err := db.Exec(ctx, query, args...)
 	if err != nil {
 		return 0, fmt.Errorf("schedule: requeue failed work: %w", err)
 	}

@@ -546,6 +546,118 @@ XFLICKR_INTEGRATION_TEST=1 go test -count=1 \
   ./internal/schedule/adapters/postgres
 ```
 
+## Work-item read and write churn (JOOXF-416)
+
+The work-item counter key now includes `kind`. Crawl status facets sum those
+counter rows instead of grouping the full `work_items` table. Lane status also
+uses counters, then checks the paused interests through the partial active
+`(user_id, subject_key)` index. The completed-per-hour quota read uses a
+partial `(updated_at) INCLUDE (kind)` index on `state='done'`.
+
+The kind-counter migration takes a write lock on `work_items` while it
+backfills the counter rows and replaces the trigger. Schedule a production
+rollout separately and measure its lock window on production-sized data.
+No production migration was run for this ticket.
+
+On the isolated `wt_jooxf_416` fixture with 400,000 work items, the previous
+crawl facet query scanned 12,054 shared blocks in about 121 ms; the counter
+query touched 11 blocks in about 1.5 ms. The previous lane query probed
+360,000 work items and touched 731,106 blocks in about 818 ms; the new query
+touched 91 blocks in about 1.2 ms. The previous completed-per-hour query
+scanned 12,049 blocks in about 75 ms; the partial index query touched 126
+blocks in about 14 ms with zero heap fetches. The relevant new plans had no
+sequential scan on `work_items`. These are warm development-fixture readings,
+not production latency guarantees.
+
+The pump, reclaim and rescore plan regression executes their bounded SQL
+statements on a 400,000-work-item and 100,000-River-job fixture. The
+`pg_stat_xact_user_tables.seq_scan` delta for `work_items` across those
+statements was **0 in each of three repeated ticks**, below the ticket's
+combined budget of two per minute. This replays the constituent SQL statements
+in a test transaction, not a live scheduler minute with concurrent traffic.
+The same fixture then ran actual `Pump`, `Reclaim` and `RescorePendingBatch`
+calls for three ticks using nested transactions: their combined work-item
+`seq_scan` deltas were **0, 0, 0**, and `idx_scan` deltas were **521, 517,
+517**. This covers the active scheduler path while keeping fixture changes
+isolated; it still does not model concurrent production traffic.
+The crawl cycle's actual `ScheduleNext` and `ScheduleContacts` calls, with a
+connected account and 100 interests, recorded `seq_scan` deltas **0, 0, 0**
+and `idx_scan` deltas **4, 3, 3** across three ticks on a 400,000-row
+fixture. Thus the measured recurring scheduler and cycle statements together
+produce zero work-item sequential scans per tick. The separate startup/hourly
+reconciler adds one full scan when it runs, within the two-scans-per-minute
+fixture budget even in a minute containing a reconcile pass.
+
+The following inventory covers the work-item reads and writes in the request
+and loop paths sampled on that fixture. Deltas use `pg_stat_xact_user_tables`
+around the actual repository calls unless marked SQL replay. All listed
+request calls had **zero** `work_items` sequential scans; frequency varies with
+traffic, so their index-scan counts are per call, not per minute.
+
+| Path | Calls measured | `work_items` seq / idx scans |
+| --- | --- | --- |
+| Scheduler loop | `Pump`, `Reclaim`, `RescorePendingBatch` over three ticks | 0 / 521, 0 / 517, 0 / 517 |
+| Crawl cycle | `ScheduleNext`, `ScheduleContacts` over three ticks | 0 / 4, 0 / 3, 0 / 3 |
+| Crawl status | facet and lane with no paused interests; lane with 100 paused interests | 0 / 0, 0 / 0, 0 / 100 |
+| Crawl controls | star, select | 0 / 1 each |
+| Crawl page | load, start, stamp, lock, duplicate/reopen enqueue, advance over three ticks | 0 / 9 each tick |
+| Crawl stop | stop by user, stop by API key | 0 / 1 each |
+| Crawl completion | defer, fail, finish, page finish | 0 / 1 each |
+| Schedule request | duplicate enqueue, advance page | 0 / 1 each |
+| Queue/status requests | user queue, admin queue, publish queue state | 0 / 0, 0 / 1, 0 / 0 |
+| Health requests | five health query shapes, pending due/not due, full snapshot | 0 / 0–2 per query; 0 / 2 for snapshot |
+| Quota and admin | completed/hour, requeue by ID, requeue all failed | 0 / 1 each |
+| Startup/hourly maintenance | counter reconciliation, one pass | 1 / 0 |
+
+The on-demand checkpoint repair command is outside the scheduler/request
+minute. It uses bounded keyset batches and work-item lookups by the existing
+dedupe key; its plan is covered by the checkpoint-repair integration test.
+The fixture verifies sampled branches, not every possible traffic mix. The
+one-scan reconciler plus zero-scan sampled recurring loops yields **one**
+work-item sequential scan in a minute containing one reconciliation pass,
+against the ticket budget of at most two. This is a fixture result and does
+not assert a production rate without production observation.
+
+| Statement group | `seq_scan` delta | `idx_scan` delta |
+| --- | ---: | ---: |
+| Reclaim expired lease selection | 0 | 1 |
+| Pump node, key, worker and key+worker inflight (each) | 0 | 1 |
+| Pump keyless probe and owner assignment (each) | 0 | 1 |
+| Pump plan backlog | 0 | 2 |
+| Pump pending claim | 0 | 1 |
+| Pending rescore (500-item batch) | 0 | 503 |
+| Expired-selection rescore | 0 | 2 |
+| Request person rescore | 0 | 6 |
+| Reclaim self-heal | 0 | 5 |
+
+The startup/hourly counter reconciler intentionally checks the base table:
+its 400,000-row fixture pass recorded `seq_scan=1`, `idx_scan=0`. It does not
+run on each scheduler tick. A crawl lane plan with 100 paused interests touched
+507 shared blocks and still did not sequentially scan `work_items`; that lookup
+cost grows with the number of paused interests.
+The crawl facet and lane request reads recorded `seq_scan=0, idx_scan=0`
+without paused interests; with 100 paused interests, lane recorded
+`seq_scan=0, idx_scan=100`. The completed-per-hour quota read recorded
+`seq_scan=0, idx_scan=1` on the same 400,000-row fixture.
+Admin requeue uses separate SQL for all failed work and explicit IDs, so a
+generic parameter plan cannot hide the selective predicate behind an `OR`.
+`work_items_failed_requeue_idx` is a partial `id` index for failed rows. On a
+400,000-row fixture with 15,000 failed rows, both paths recorded
+`seq_scan=0, idx_scan=1`; the all-failed path previously planned a full table
+scan. Requeueing all failed work still updates every matching row by design.
+
+Duplicate enqueue writes are skipped when priority, direct-action, star and
+score inputs are unchanged. Score rescheduling also skips rows whose computed
+score is unchanged. In a rolled-back transaction simulating 1,000 page
+transitions (running → pending → ready → running, then duplicate enqueue),
+`pg_stat_xact_user_tables` recorded 4,000 work-item updates with the old
+enqueue and 3,000 with the new enqueue. The old run recorded 978 HOT updates;
+the new run recorded zero because the removed no-op writes were HOT eligible
+while the retained state changes affect indexed columns. This benchmark
+measures write avoidance; it does not claim a higher HOT ratio or model a
+complete Flickr crawl. The 1,000 duplicate enqueue integration test separately
+asserts zero updates, then one update when priority actually increases.
+
 ## Active backlog age index (JOOXF-496 slice 1)
 
 The existing `Store.AdminQueue` query is unchanged:

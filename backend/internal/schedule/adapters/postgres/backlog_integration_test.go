@@ -141,6 +141,65 @@ func TestBacklogConcurrentDedupeAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestEnqueueSkipsUnchangedWorkItemWrites(t *testing.T) {
+	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
+		t.Skip("run with the isolated worktree database")
+	}
+	pool := openBacklogPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	subject := fmt.Sprintf("enqueue-noop-%d", time.Now().UnixNano())
+	var userID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO users(email,password_hash,role) VALUES($1,'unused','user') RETURNING id`, subject+"@example.test").Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	item := domain.WorkItem{Kind: "person", SubjectKey: subject, UserID: &userID}
+	if err := postgres.Enqueue(ctx, tx, item); err != nil {
+		t.Fatal(err)
+	}
+	readUpdates := func() int64 {
+		t.Helper()
+		if _, err := tx.Exec(ctx, `SELECT pg_stat_clear_snapshot()`); err != nil {
+			t.Fatal(err)
+		}
+		var updates int64
+		if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&updates); err != nil {
+			t.Fatal(err)
+		}
+		return updates
+	}
+	before := readUpdates()
+	for range 1000 {
+		if err := postgres.Enqueue(ctx, tx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := readUpdates()
+	if after != before {
+		t.Fatalf("1000 unchanged enqueue calls updated %d rows, want zero", after-before)
+	}
+	item.PriorityBase = 10
+	if err := postgres.Enqueue(ctx, tx, item); err != nil {
+		t.Fatal(err)
+	}
+	after = readUpdates()
+	var storedPriority int
+	if err := tx.QueryRow(ctx, `SELECT priority_base FROM work_items WHERE user_id=$1 AND subject_key=$2`, userID, subject).Scan(&storedPriority); err != nil {
+		t.Fatal(err)
+	}
+	if storedPriority != 10 {
+		t.Fatalf("priority after dedupe = %d, want 10", storedPriority)
+	}
+	if after != before+1 {
+		t.Fatalf("priority increase updated %d rows, want one", after-before)
+	}
+}
+
 func TestEnqueueDoesNotRestoreExpiredSelectionBonus(t *testing.T) {
 	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
 		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use the shared worktree database")

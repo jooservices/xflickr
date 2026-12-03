@@ -41,7 +41,16 @@ SET state = CASE WHEN work_items.state = 'done' AND $14 THEN 'pending' ELSE work
         CASE WHEN work_items.state = 'done' AND $14 THEN EXCLUDED.depth ELSE work_items.depth END,
         CASE WHEN work_items.state = 'done' AND $14 THEN now() ELSE work_items.created_at END),
     updated_at = now()
-WHERE work_items.state <> 'done' OR $14
+WHERE (work_items.state = 'done' AND $14)
+   OR (work_items.state <> 'done' AND (
+       work_items.priority_base IS DISTINCT FROM GREATEST(work_items.priority_base, EXCLUDED.priority_base)
+       OR work_items.direct_action IS DISTINCT FROM (work_items.direct_action OR EXCLUDED.direct_action)
+       OR work_items.starred IS DISTINCT FROM (work_items.starred OR EXCLUDED.starred)
+       OR work_items.score IS DISTINCT FROM work_items_static_score(
+           COALESCE((SELECT p.weight FROM users u LEFT JOIN plans p ON p.id=u.plan_id WHERE u.id=work_items.user_id), 1),
+           work_items_active_direct_action(work_items.direct_action OR EXCLUDED.direct_action,work_items.user_id,work_items.subject_key),
+           work_items.starred OR EXCLUDED.starred,work_items.depth,work_items.created_at)
+   ))
 `
 
 const advanceSQL = `
