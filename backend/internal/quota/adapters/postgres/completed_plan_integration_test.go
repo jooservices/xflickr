@@ -49,7 +49,11 @@ func TestCompletedPerHourUsesPartialIndexOn400kWorkItems(t *testing.T) {
 	if _, err := tx.Exec(ctx, `ANALYZE work_items`); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := tx.Query(ctx, "EXPLAIN (FORMAT TEXT) "+completedPerHourSQL, time.Now().Add(-24*time.Hour))
+	var beforeSeq, beforeIdx int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) "+completedPerHourSQL, time.Now().Add(-24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +70,12 @@ func TestCompletedPerHourUsesPartialIndexOn400kWorkItems(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+	rows.Close()
+	var afterSeq, afterIdx int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("quota completed-per-hour work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
 	if !strings.Contains(plan.String(), "work_items_done_updated_kind_idx") || strings.Contains(plan.String(), "Seq Scan on work_items") {
 		t.Fatalf("completed-per-hour plan is not index bounded:\n%s", plan.String())
 	}

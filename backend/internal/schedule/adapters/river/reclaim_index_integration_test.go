@@ -9,7 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jooservices/xflickr/internal/schedule/app"
+	"github.com/jooservices/xflickr/internal/schedule/domain"
 )
 
 func TestReclaimSelfHealUsesEligibleFailureIndex(t *testing.T) {
@@ -278,7 +282,43 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 		}
 		t.Logf("tick %d pump, reclaim and rescore work_items seq_scan delta=%d", tick, seqScansAfter-seqScansBefore)
 	}
+	store := Store{database: nestedScheduleDB{tx}, listKeys: func(context.Context, pgx.Tx) ([]int64, error) { return []int64{keyID}, nil }}
+	settings := app.PumpSettings{PerKeyReadyCap: 10, NodeReadyCap: 10, MediaReadyCap: 10, AIReadyCap: 10, SyncReadyCap: 10, RetryMax: 3, LeaseTimeout: time.Minute, ReclaimBatchSize: 100}
+	weights := domain.ScoreWeights{PlanWeight: 10, DirectAction: 100, Starred: 20, Depth: 5, AgeMinutes: .1}
+	for tick := 1; tick <= 3; tick++ {
+		var beforeSeq, beforeIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Pump(ctx, settings, internalCapacity(10), internalQueue{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Reclaim(ctx, 3, time.Minute, 100, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.RescorePendingBatch(ctx, 500, weights, 4); err != nil {
+			t.Fatal(err)
+		}
+		var afterSeq, afterIdx int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("actual tick %d work_items delta: seq_scan=%d idx_scan=%d", tick, afterSeq-beforeSeq, afterIdx-beforeIdx)
+		if delta := afterSeq - beforeSeq; delta > 2 {
+			t.Fatalf("actual tick %d scanned work_items %d times, want at most two", tick, delta)
+		}
+	}
 }
+
+type nestedScheduleDB struct{ pgx.Tx }
+
+func (db nestedScheduleDB) Acquire(context.Context) (scheduleConnection, error) {
+	return nestedScheduleConn{db.Tx}, nil
+}
+
+type nestedScheduleConn struct{ pgx.Tx }
+
+func (nestedScheduleConn) Release() {}
 
 func containsSeqScanOnRelation(node explainNode, relation string) bool {
 	if strings.Contains(node.NodeType, "Seq Scan") && node.RelationName == relation {

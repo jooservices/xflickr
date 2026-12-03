@@ -575,6 +575,11 @@ statements on a 400,000-work-item and 100,000-River-job fixture. The
 statements was **0 in each of three repeated ticks**, below the ticket's
 combined budget of two per minute. This replays the constituent SQL statements
 in a test transaction, not a live scheduler minute with concurrent traffic.
+The same fixture then ran actual `Pump`, `Reclaim` and `RescorePendingBatch`
+calls for three ticks using nested transactions: their combined work-item
+`seq_scan` deltas were **0, 0, 0**, and `idx_scan` deltas were **520, 516,
+516**. This covers the active scheduler path while keeping fixture changes
+isolated; it still does not model concurrent production traffic.
 
 | Statement group | `seq_scan` delta | `idx_scan` delta |
 | --- | ---: | ---: |
@@ -592,6 +597,16 @@ its 400,000-row fixture pass recorded `seq_scan=1`, `idx_scan=0`. It does not
 run on each scheduler tick. A crawl lane plan with 100 paused interests touched
 507 shared blocks and still did not sequentially scan `work_items`; that lookup
 cost grows with the number of paused interests.
+The crawl facet and lane request reads recorded `seq_scan=0, idx_scan=0`
+without paused interests; with 100 paused interests, lane recorded
+`seq_scan=0, idx_scan=100`. The completed-per-hour quota read recorded
+`seq_scan=0, idx_scan=1` on the same 400,000-row fixture.
+Admin requeue uses separate SQL for all failed work and explicit IDs, so a
+generic parameter plan cannot hide the selective predicate behind an `OR`.
+`work_items_failed_requeue_idx` is a partial `id` index for failed rows. On a
+400,000-row fixture with 15,000 failed rows, both paths recorded
+`seq_scan=0, idx_scan=1`; the all-failed path previously planned a full table
+scan. Requeueing all failed work still updates every matching row by design.
 
 Duplicate enqueue writes are skipped when priority, direct-action, star and
 score inputs are unchanged. Score rescheduling also skips rows whose computed

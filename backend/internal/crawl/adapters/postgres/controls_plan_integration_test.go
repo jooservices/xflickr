@@ -66,10 +66,19 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 
 func assertCrawlStatusPlan(t *testing.T, ctx context.Context, tx pgx.Tx, query string, userID int64, maxBlocks int64) {
 	t.Helper()
+	var beforeSeq, beforeIdx int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		t.Fatal(err)
+	}
 	var raw []byte
 	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query, userID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
+	var afterSeq, afterIdx int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("crawl status work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
 	var plans []struct {
 		Plan crawlStatusPlan `json:"Plan"`
 	}
