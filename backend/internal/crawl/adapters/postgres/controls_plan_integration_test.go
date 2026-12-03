@@ -52,11 +52,19 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, query := range []string{facetStatusSQL, laneStatusSQL} {
-		assertCrawlStatusPlan(t, ctx, tx, query, userID)
+		assertCrawlStatusPlan(t, ctx, tx, query, userID, 500)
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO crawl_interests(user_id,person_nsid,depth,via,paused_at)
+  SELECT $1,$2||n,0,'contact',now() FROM generate_series(1,100) n`, userID, email); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `ANALYZE crawl_interests`); err != nil {
+		t.Fatal(err)
+	}
+	assertCrawlStatusPlan(t, ctx, tx, laneStatusSQL, userID, 2000)
 }
 
-func assertCrawlStatusPlan(t *testing.T, ctx context.Context, tx pgx.Tx, query string, userID int64) {
+func assertCrawlStatusPlan(t *testing.T, ctx context.Context, tx pgx.Tx, query string, userID int64, maxBlocks int64) {
 	t.Helper()
 	var raw []byte
 	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query, userID).Scan(&raw); err != nil {
@@ -72,8 +80,10 @@ func assertCrawlStatusPlan(t *testing.T, ctx context.Context, tx pgx.Tx, query s
 	if plan.scansWorkItems() {
 		t.Fatal("crawl status plan sequentially scans work_items")
 	}
-	if blocks := plan.SharedHitBlocks + plan.SharedReadBlocks; blocks >= 500 {
-		t.Fatalf("crawl status plan touched %d blocks, want fewer than 500", blocks)
+	blocks := plan.SharedHitBlocks + plan.SharedReadBlocks
+	t.Logf("crawl status plan shared blocks=%d (limit=%d)", blocks, maxBlocks)
+	if blocks >= maxBlocks {
+		t.Fatalf("crawl status plan touched %d blocks, want fewer than %d", blocks, maxBlocks)
 	}
 }
 

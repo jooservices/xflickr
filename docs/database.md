@@ -587,6 +587,12 @@ minute with concurrent traffic.
 | Expired-selection rescore | 0 | 2 |
 | Reclaim self-heal | 0 | 5 |
 
+The startup/hourly counter reconciler intentionally checks the base table:
+its 400,000-row fixture pass recorded `seq_scan=1`, `idx_scan=0`. It does not
+run on each scheduler tick. A crawl lane plan with 100 paused interests touched
+507 shared blocks and still did not sequentially scan `work_items`; that lookup
+cost grows with the number of paused interests.
+
 Duplicate enqueue writes are skipped when priority, direct-action, star and
 score inputs are unchanged. Score rescheduling also skips rows whose computed
 score is unchanged. In a rolled-back transaction simulating 1,000 page
