@@ -75,7 +75,7 @@ FROM (
 	LEFT JOIN crawl_interests ci ON ci.user_id=w2.user_id AND ci.person_nsid=w2.subject_key
 	`+selection+`
 ) AS batch
-WHERE w.id = batch.id`, args...)
+WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("schedule: set-based score update: %w", err)
 	}

@@ -99,7 +99,7 @@ FROM (
 	LEFT JOIN crawl_interests ci ON ci.user_id=w2.user_id AND ci.person_nsid=w2.subject_key
 	` + selection + `
 ) AS batch
-WHERE w.id = batch.id`
+WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 	}
 	queries := []struct {
 		name          string
@@ -125,7 +125,7 @@ WHERE w.id = batch.id`
 			sql:           inflightNodeIDsSQL,
 			args:          []any{500},
 			indexRelation: "work_items",
-			indexNames:    []string{"work_items_active_worker_count_idx", "work_items_active_node_count_idx"},
+			indexNames:    []string{"work_items_active_worker_count_idx", "work_items_active_node_count_idx", "work_items_active_key_count_idx"},
 			maxRows:       500,
 			maxBuffers:    500,
 		},
@@ -196,6 +196,10 @@ WHERE w.id = batch.id`
 		},
 	}
 
+	var seqScansBefore int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansBefore); err != nil {
+		t.Fatal(err)
+	}
 	for _, query := range queries {
 		t.Run(query.name, func(t *testing.T) {
 			plan, err := explainStatement(ctx, tx, query.sql, query.args...)
@@ -255,6 +259,14 @@ WHERE w.id = batch.id`
 			}
 		})
 	}
+	var seqScansAfter int64
+	if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansAfter); err != nil {
+		t.Fatal(err)
+	}
+	if delta := seqScansAfter - seqScansBefore; delta > 2 {
+		t.Errorf("pump, reclaim and rescore statements caused %d work_items sequential scans, want at most 2", delta)
+	}
+	t.Logf("pump, reclaim and rescore work_items seq_scan delta=%d", seqScansAfter-seqScansBefore)
 }
 
 func containsSeqScanOnRelation(node explainNode, relation string) bool {

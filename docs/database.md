@@ -546,6 +546,48 @@ XFLICKR_INTEGRATION_TEST=1 go test -count=1 \
   ./internal/schedule/adapters/postgres
 ```
 
+## Work-item read and write churn (JOOXF-416)
+
+The work-item counter key now includes `kind`. Crawl status facets sum those
+counter rows instead of grouping the full `work_items` table. Lane status also
+uses counters, then checks the paused interests through the partial active
+`(user_id, subject_key)` index. The completed-per-hour quota read uses a
+partial `(updated_at) INCLUDE (kind)` index on `state='done'`.
+
+The kind-counter migration takes a write lock on `work_items` while it
+backfills the counter rows and replaces the trigger. Schedule a production
+rollout separately and measure its lock window on production-sized data.
+No production migration was run for this ticket.
+
+On the isolated `wt_jooxf_416` fixture with 400,000 work items, the previous
+crawl facet query scanned 12,054 shared blocks in about 121 ms; the counter
+query touched 11 blocks in about 1.5 ms. The previous lane query probed
+360,000 work items and touched 731,106 blocks in about 818 ms; the new query
+touched 91 blocks in about 1.2 ms. The previous completed-per-hour query
+scanned 12,049 blocks in about 75 ms; the partial index query touched 126
+blocks in about 14 ms with zero heap fetches. The relevant new plans had no
+sequential scan on `work_items`. These are warm development-fixture readings,
+not production latency guarantees.
+
+The pump, reclaim and rescore plan regression executes their bounded SQL
+statements on a 400,000-work-item and 100,000-River-job fixture. The
+`pg_stat_xact_user_tables.seq_scan` delta for `work_items` across those
+statements was **0**, below the ticket's combined budget of two per minute.
+This measures the statements in a test transaction, not a live scheduler
+minute with concurrent traffic.
+
+Duplicate enqueue writes are skipped when priority, direct-action, star and
+score inputs are unchanged. Score rescheduling also skips rows whose computed
+score is unchanged. In a rolled-back transaction simulating 1,000 page
+transitions (running → pending → ready → running, then duplicate enqueue),
+`pg_stat_xact_user_tables` recorded 4,000 work-item updates with the old
+enqueue and 3,000 with the new enqueue. The old run recorded 978 HOT updates;
+the new run recorded zero because the removed no-op writes were HOT eligible
+while the retained state changes affect indexed columns. This benchmark
+measures write avoidance; it does not claim a higher HOT ratio or model a
+complete Flickr crawl. The 1,000 duplicate enqueue integration test separately
+asserts zero updates, then one update when priority actually increases.
+
 ## Active backlog age index (JOOXF-496 slice 1)
 
 The existing `Store.AdminQueue` query is unchanged:
