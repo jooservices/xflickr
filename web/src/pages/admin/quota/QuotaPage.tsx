@@ -6,7 +6,7 @@ import { updateAdminKeyQuota, updateAdminUsableQuota } from '../../../shared/api
 import { EmptyState, ForbiddenState, Icon, useI18n, useLoadingTiming } from '../../../shared';
 import type { Locale, MessageKey } from '../../../shared';
 import styles from './QuotaPage.module.css';
-import { useAdminQuota } from '../../../features/admin/quota';
+import { REQUEST_TIMEOUT_MS, useAdminQuota } from '../../../features/admin/quota';
 
 function localeCode(locale: Locale): string {
   return locale === 'vi' ? 'vi-VN' : 'en-US';
@@ -78,11 +78,15 @@ function QuotaRow({
     setSaving(true);
     setSaveError(false);
     try {
-      const response = await updateAdminKeyQuota(keyData.key_id, {
-        per_hour_limit: hourly,
-        per_second_limit: perSecond,
-        burst,
-      });
+      const response = await updateAdminKeyQuota(
+        keyData.key_id,
+        {
+          per_hour_limit: hourly,
+          per_second_limit: perSecond,
+          burst,
+        },
+        { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
+      );
       if (response.status !== 204) throw new Error('Could not update key quota');
       await onSaved();
     } catch {
@@ -153,6 +157,7 @@ function QuotaRow({
                 min={1}
                 max={3600}
                 required
+                disabled={saving}
                 value={hourly}
                 onChange={(event) => setHourly(Number(event.target.value))}
               />
@@ -164,6 +169,7 @@ function QuotaRow({
                 min={1}
                 max={3600}
                 required
+                disabled={saving}
                 value={perSecond}
                 onChange={(event) => setPerSecond(Number(event.target.value))}
               />
@@ -175,6 +181,7 @@ function QuotaRow({
                 min={1}
                 max={3600}
                 required
+                disabled={saving}
                 value={burst}
                 onChange={(event) => setBurst(Number(event.target.value))}
               />
@@ -201,7 +208,10 @@ function UsableQuotaForm({ value, onSaved }: { value: number; onSaved: () => Pro
     setSaving(true);
     setError(false);
     try {
-      const response = await updateAdminUsableQuota({ usable_hourly_quota: usable });
+      const response = await updateAdminUsableQuota(
+        { usable_hourly_quota: usable },
+        { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
+      );
       if (response.status !== 204) throw new Error('Could not update usable quota');
       await onSaved();
     } catch {
@@ -219,6 +229,7 @@ function UsableQuotaForm({ value, onSaved }: { value: number; onSaved: () => Pro
           min={1}
           max={3600}
           required
+          disabled={saving}
           value={usable}
           onChange={(event) => setUsable(Number(event.target.value))}
         />

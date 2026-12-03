@@ -76,6 +76,49 @@ describe('API quota page', () => {
       { per_hour_limit: 3000, per_second_limit: 4, burst: 5 },
     ]);
   });
+
+  it('keeps quota fields fixed while a save is pending', async () => {
+    let release: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      quota([key]),
+      http.put('*/admin/quota/settings', async () => {
+        await pending;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderApp({ session: adminSession, path: '/admin/quota' });
+    expect(await screen.findByTestId('admin-quota-key-row')).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Key limits ·/));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect(screen.getByRole('spinbutton', { name: 'Usable calls per hour' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Configured hourly limit' })).toBeEnabled();
+    release?.();
+    await waitFor(() =>
+      expect(screen.getByRole('spinbutton', { name: 'Usable calls per hour' })).toBeEnabled(),
+    );
+
+    let releaseKey: (() => void) | undefined;
+    const pendingKey = new Promise<void>((resolve) => {
+      releaseKey = resolve;
+    });
+    server.use(
+      http.put('*/admin/quota/keys/42', async () => {
+        await pendingKey;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]);
+    expect(screen.getByRole('spinbutton', { name: 'Configured hourly limit' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Calls per second' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Burst capacity' })).toBeDisabled();
+    releaseKey?.();
+    await waitFor(() =>
+      expect(screen.getByRole('spinbutton', { name: 'Configured hourly limit' })).toBeEnabled(),
+    );
+  });
   it('loads the generated quota operation without a caller signal', async () => {
     server.use(quota([key]));
 

@@ -35,15 +35,18 @@ export async function adminChangesQuotaWithoutRestart(page: Page): Promise<void>
       limit: 3000,
     });
   } finally {
-    const restoreKey = await apiWrite(page, 'PUT', `/admin/quota/keys/${keyID}`, {
-      per_hour_limit: key.configured_hourly_limit,
-      per_second_limit: key.per_second_limit,
-      burst: key.burst,
-    });
-    const restoreGlobal = await apiWrite(page, 'PUT', '/admin/quota/settings', {
-      usable_hourly_quota: original.usable_hourly_quota,
-    });
-    expect(restoreKey.status).toBe(204);
-    expect(restoreGlobal.status).toBe(204);
+    try {
+      const restoreKey = await apiWrite(page, 'PUT', `/admin/quota/keys/${keyID}`, {
+        per_hour_limit: key.configured_hourly_limit,
+        per_second_limit: key.per_second_limit,
+        burst: key.burst,
+      });
+      expect(restoreKey.status).toBe(204);
+    } finally {
+      const restoreGlobal = await apiWrite(page, 'PUT', '/admin/quota/settings', {
+        usable_hourly_quota: original.usable_hourly_quota,
+      });
+      expect(restoreGlobal.status).toBe(204);
+    }
   }
 }
