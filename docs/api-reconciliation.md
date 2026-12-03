@@ -15,6 +15,8 @@ that serve it, or `MISSING`.
 | `/admin/plans` | `/admin/plans` | `/admin/plans` |
 | `/admin/queue` | `/admin/queue` | `/admin/queue` |
 | `/admin/quota` | `/admin/quota` | `/admin/quota` |
+| `/admin/quota/keys/{}` | `/admin/quota/keys/{id}` | `/admin/quota/keys/{id}` |
+| `/admin/quota/settings` | `/admin/quota/settings` | `/admin/quota/settings` |
 | `/admin/users` | `/admin/users` | `/admin/users` |
 | `/admin/users/{}` | `/admin/users/{id}` | `/admin/users/{id}` |
 | `/admin/users/{}/plan` | `/admin/users/{id}/plan` | `/admin/users/{id}/plan` |

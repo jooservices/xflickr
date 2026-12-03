@@ -8,13 +8,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/jooservices/xflickr/internal/quota/adapters/postgres/gen"
 	"github.com/jooservices/xflickr/internal/quota/app"
 )
 
 type queryPool interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
 type copyFromPool interface {
@@ -145,7 +148,7 @@ func (c CallLog) Stats(ctx context.Context, window string) (app.CallStats, error
 	}
 	out := app.CallStats{
 		Window: window, CallsPerHour: []app.CallOutcomeHour{}, TopErrorCodes: []app.CallErrorCode{},
-		LatencyByMethod: []app.CallMethodLatency{}, RetriesByFacet: []app.CallFacetRetries{}, CompletedPerHour: []app.CallCompletedHour{},
+		LatencyByMethod: []app.CallMethodLatency{}, RetriesByFacet: []app.CallFacetRetries{}, FacetHours: []app.CallFacetHour{}, CompletedPerHour: []app.CallCompletedHour{},
 	}
 	var err error
 	out.CallsPerHour, err = readCallStatsRows(ctx, c.Pool, since, "call outcomes", `SELECT date_trunc('hour', called_at), outcome, count(*) FROM api_call_log WHERE called_at >= $1 AND outcome IS NOT NULL AND method IS NOT NULL GROUP BY 1,2 ORDER BY 1,2`, func(rows pgx.Rows) (app.CallOutcomeHour, error) {
@@ -180,15 +183,34 @@ func (c CallLog) Stats(ctx context.Context, window string) (app.CallStats, error
 	if err != nil {
 		return app.CallStats{}, err
 	}
-	out.CompletedPerHour, err = readCallStatsRows(ctx, c.Pool, since, "completed work", completedPerHourSQL, func(rows pgx.Rows) (app.CallCompletedHour, error) {
+	out.FacetHours, out.CompletedPerHour, err = readFacetAndCompleted(ctx, c.Pool, since)
+	if err != nil {
+		return app.CallStats{}, err
+	}
+	return out, nil
+}
+
+func readFacetAndCompleted(ctx context.Context, pool queryPool, since time.Time) ([]app.CallFacetHour, []app.CallCompletedHour, error) {
+	rows, err := gen.New(pool).FacetCallHours(ctx, pgtype.Timestamptz{Time: since, Valid: true})
+	if err != nil {
+		return nil, nil, fmt.Errorf("quota: query facet call hours: %w", err)
+	}
+	facets := make([]app.CallFacetHour, 0, len(rows))
+	for _, row := range rows {
+		facets = append(facets, app.CallFacetHour{
+			Hour: row.Hour.Time, Facet: row.Facet.String, Calls: row.Calls,
+			Failures: row.Failures, NotFoundCalls: row.NotFoundCalls,
+		})
+	}
+	completed, err := readCallStatsRows(ctx, pool, since, "completed work", completedPerHourSQL, func(rows pgx.Rows) (app.CallCompletedHour, error) {
 		var row app.CallCompletedHour
 		err := rows.Scan(&row.Hour, &row.Photos, &row.People)
 		return row, err
 	})
 	if err != nil {
-		return app.CallStats{}, err
+		return nil, nil, err
 	}
-	return out, nil
+	return facets, completed, nil
 }
 
 func readCallStatsRows[T any](ctx context.Context, pool queryPool, since time.Time, metric, query string, scan func(pgx.Rows) (T, error)) ([]T, error) {

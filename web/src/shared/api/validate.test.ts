@@ -116,6 +116,16 @@ describe('validateBody', () => {
         top_error_codes: [],
         latency_by_method: [],
         retries_by_facet: [],
+        facet_hours: [
+          {
+            hour: '2026-01-01T00:00:00Z',
+            facet: 'photo_info',
+            calls: 4,
+            failures: 2,
+            not_found_calls: 1,
+            not_found_share: 0.25,
+          },
+        ],
         completed_per_hour: [],
       }),
     ).toMatchObject({ window: '1h' });

@@ -60,3 +60,13 @@ sql:
             go_type: "string"
           - db_type: "download_item_state"
             go_type: "string"
+  - name: quota
+    engine: postgresql
+    schema: migrations
+    queries: internal/quota/adapters/postgres/queries
+    gen:
+      go:
+        package: gen
+        out: internal/quota/adapters/postgres/gen
+        sql_package: pgx/v5
+        emit_interface: true

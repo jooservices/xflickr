@@ -1,0 +1,72 @@
+.page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.heading h1,
+.heading p {
+  margin: 0;
+}
+.heading p,
+.note {
+  color: var(--muted);
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.controls select,
+.controls button {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--btn-r);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.controls button {
+  cursor: pointer;
+}
+.tableWrap {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.tableWrap table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.tableWrap caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.tableWrap th,
+.tableWrap td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tableWrap th {
+  color: var(--muted);
+}
+.tableWrap tbody tr:last-child td {
+  border-bottom: 0;
+}

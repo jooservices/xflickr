@@ -34,4 +34,15 @@ export const handlers = [
   http.get('*/admin/incidents', () =>
     HttpResponse.json({ items: [], next_cursor: '', server_time: '2026-11-12T00:00:00Z' }),
   ),
+  http.get('*/admin/calls/stats', () =>
+    HttpResponse.json({
+      window: '24h',
+      calls_per_hour: [],
+      top_error_codes: [],
+      latency_by_method: [],
+      retries_by_facet: [],
+      facet_hours: [],
+      completed_per_hour: [],
+    }),
+  ),
 ];

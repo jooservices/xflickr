@@ -1741,6 +1741,15 @@ export const getAdminCallStatsResponseLatencyByMethodItemP95MsMin = 0;
 
 export const getAdminCallStatsResponseRetriesByFacetItemRetriesMin = 0;
 
+export const getAdminCallStatsResponseFacetHoursItemCallsMin = 0;
+
+export const getAdminCallStatsResponseFacetHoursItemFailuresMin = 0;
+
+export const getAdminCallStatsResponseFacetHoursItemNotFoundCallsMin = 0;
+
+export const getAdminCallStatsResponseFacetHoursItemNotFoundShareMin = 0;
+export const getAdminCallStatsResponseFacetHoursItemNotFoundShareMax = 1;
+
 export const getAdminCallStatsResponseCompletedPerHourItemPhotosMin = 0;
 
 export const getAdminCallStatsResponseCompletedPerHourItemPeopleMin = 0;
@@ -1771,6 +1780,29 @@ export const GetAdminCallStatsResponse = zod.object({
     zod.object({
       facet: zod.string(),
       retries: zod.int().min(getAdminCallStatsResponseRetriesByFacetItemRetriesMin),
+    }),
+  ),
+  facet_hours: zod.array(
+    zod.object({
+      hour: zod.iso.datetime({ offset: true }),
+      facet: zod.string(),
+      calls: zod
+        .int()
+        .min(getAdminCallStatsResponseFacetHoursItemCallsMin)
+        .describe('Actual Flickr calls; quota waits excluded.'),
+      failures: zod
+        .int()
+        .min(getAdminCallStatsResponseFacetHoursItemFailuresMin)
+        .describe('Failed or throttled Flickr calls.'),
+      not_found_calls: zod
+        .int()
+        .min(getAdminCallStatsResponseFacetHoursItemNotFoundCallsMin)
+        .describe('Failed calls with Flickr code 1 or 2'),
+      not_found_share: zod
+        .number()
+        .min(getAdminCallStatsResponseFacetHoursItemNotFoundShareMin)
+        .max(getAdminCallStatsResponseFacetHoursItemNotFoundShareMax)
+        .describe('Not-found calls divided by actual Flickr calls.'),
     }),
   ),
   completed_per_hour: zod.array(

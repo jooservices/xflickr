@@ -296,6 +296,12 @@ guide feature implementation; operational environment rules live in
 
 ## API and MCP
 
+Administrators can inspect Flickr calls by facet and UTC hour over the last
+one or 24 hours. The call denominator excludes quota waits; failures include
+throttled requests. The not-found share counts failed calls with Flickr code 1
+or 2, excluding `flickr.photos.getSizes` code 2 because that method uses code
+2 for permission failures. See [facet call metrics](facet-call-metrics.md).
+
 - Everything a user can do in the UI is available through a strictly RESTful
   API under `/api/v1`, following [`rest-api.md`](rest-api.md): resources as
   nouns, the standard success envelope, `application/problem+json` errors,

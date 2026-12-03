@@ -7,6 +7,7 @@
  */
 import type { CallCompletedHour } from './callCompletedHour';
 import type { CallErrorCode } from './callErrorCode';
+import type { CallFacetHour } from './callFacetHour';
 import type { CallFacetRetries } from './callFacetRetries';
 import type { CallMethodLatency } from './callMethodLatency';
 import type { CallOutcomeHour } from './callOutcomeHour';
@@ -18,5 +19,6 @@ export interface CallStats {
   top_error_codes: CallErrorCode[];
   latency_by_method: CallMethodLatency[];
   retries_by_facet: CallFacetRetries[];
+  facet_hours: CallFacetHour[];
   completed_per_hour: CallCompletedHour[];
 }

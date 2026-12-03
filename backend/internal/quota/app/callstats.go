@@ -14,7 +14,16 @@ type CallStats struct {
 	TopErrorCodes    []CallErrorCode
 	LatencyByMethod  []CallMethodLatency
 	RetriesByFacet   []CallFacetRetries
+	FacetHours       []CallFacetHour
 	CompletedPerHour []CallCompletedHour
+}
+
+type CallFacetHour struct {
+	Hour          time.Time
+	Facet         string
+	Calls         int64
+	Failures      int64
+	NotFoundCalls int64
 }
 
 type CallOutcomeHour struct {

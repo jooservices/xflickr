@@ -19,6 +19,7 @@ import { NodesPage } from '../../pages/admin/nodes/NodesPage';
 import { QuotaPage } from '../../pages/admin/quota';
 import { IssuesPage } from '../../pages/admin/issues';
 import { OverviewPage } from '../../pages/admin/overview/OverviewPage';
+import { MetricsPage } from '../../pages/admin/metrics/MetricsPage';
 
 /** The element of the deepest route that matches `path` in the composed route table. */
 function leafElement(path: string): ReactElement {
@@ -45,6 +46,7 @@ const ADMIN_PAGES: Record<string, unknown> = {
   '/admin': OverviewPage,
   '/admin/nodes': NodesPage,
   '/admin/quota': QuotaPage,
+  '/admin/metrics': MetricsPage,
   '/admin/issues': IssuesPage,
   '/admin/defaults': DefaultsPage,
 };

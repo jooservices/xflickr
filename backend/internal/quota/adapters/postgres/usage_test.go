@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jooservices/xflickr/internal/quota/app"
 )
@@ -102,6 +103,18 @@ func (r valRow) Scan(dest ...any) error {
 				return errors.New("type mismatch")
 			}
 			*target = v
+		case *pgtype.Timestamptz:
+			v, ok := value.(time.Time)
+			if !ok {
+				return errors.New("type mismatch")
+			}
+			*target = pgtype.Timestamptz{Time: v, Valid: true}
+		case *pgtype.Text:
+			v, ok := value.(string)
+			if !ok {
+				return errors.New("type mismatch")
+			}
+			*target = pgtype.Text{String: v, Valid: true}
 		case *[]byte:
 			*target = append((*target)[:0], value.([]byte)...)
 		default:
@@ -278,6 +291,8 @@ func (p *scriptedStatsPool) Exec(context.Context, string, ...any) (pgconn.Comman
 	return pgconn.CommandTag{}, nil
 }
 
+func (p *scriptedStatsPool) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
+
 func (p *scriptedStatsPool) Query(_ context.Context, query string, args ...any) (pgx.Rows, error) {
 	p.queries = append(p.queries, query)
 	p.args = append(p.args, append([]any(nil), args...))
@@ -296,17 +311,19 @@ func TestCallLogStatsReadsAllAggregates(t *testing.T) {
 		&fakeRows{data: [][]any{{int64(105), int64(3)}}},
 		&fakeRows{data: [][]any{{"flickr.photos.getSizes", float64(12.5), float64(98.75)}}},
 		&fakeRows{data: [][]any{{"photo_sizes", int64(2)}}},
+		&fakeRows{data: [][]any{{hour, "photo_sizes", int64(8), int64(4), int64(2)}}},
 		&fakeRows{data: [][]any{{hour, int64(9), int64(5)}}},
 	}}
 	got, err := (CallLog{Pool: pool}).Stats(context.Background(), "24h")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Window != "24h" || len(pool.queries) != 5 || len(pool.results) != 0 ||
+	if got.Window != "24h" || len(pool.queries) != 6 || len(pool.results) != 0 ||
 		len(got.CallsPerHour) != 1 || got.CallsPerHour[0] != (app.CallOutcomeHour{Hour: hour, Outcome: "failure", Calls: 4}) ||
 		len(got.TopErrorCodes) != 1 || got.TopErrorCodes[0] != (app.CallErrorCode{Code: 105, Calls: 3}) ||
 		len(got.LatencyByMethod) != 1 || got.LatencyByMethod[0] != (app.CallMethodLatency{Method: "flickr.photos.getSizes", P50MS: 12.5, P95MS: 98.75}) ||
 		len(got.RetriesByFacet) != 1 || got.RetriesByFacet[0] != (app.CallFacetRetries{Facet: "photo_sizes", Retries: 2}) ||
+		len(got.FacetHours) != 1 || got.FacetHours[0] != (app.CallFacetHour{Hour: hour, Facet: "photo_sizes", Calls: 8, Failures: 4, NotFoundCalls: 2}) ||
 		len(got.CompletedPerHour) != 1 || got.CompletedPerHour[0] != (app.CallCompletedHour{Hour: hour, Photos: 9, People: 5}) {
 		t.Fatalf("stats = %+v, queries=%d", got, len(pool.queries))
 	}
@@ -314,7 +331,11 @@ func TestCallLogStatsReadsAllAggregates(t *testing.T) {
 		if len(args) != 1 {
 			t.Fatalf("query %d args = %#v", i, args)
 		}
-		if since, ok := args[0].(time.Time); !ok || time.Since(since) < 23*time.Hour {
+		since, ok := args[0].(time.Time)
+		if typed, isTyped := args[0].(pgtype.Timestamptz); isTyped && typed.Valid {
+			since, ok = typed.Time, true
+		}
+		if !ok || time.Since(since) < 23*time.Hour {
 			t.Fatalf("query %d window arg = %#v", i, args[0])
 		}
 	}

@@ -1,5 +1,7 @@
 # Documentation
 
+- [Facet call metrics](facet-call-metrics.md) — admin calls, failures and not-found share by facet and UTC hour.
+
 - [Admin Defaults plans slice](admin-defaults.md) — read-only server plans and deferred scope.
 
 - [Download progress events](download-progress.md)
