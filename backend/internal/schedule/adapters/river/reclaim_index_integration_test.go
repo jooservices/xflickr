@@ -202,10 +202,19 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 	}
 	for _, query := range queries {
 		t.Run(query.name, func(t *testing.T) {
+			var beforeSeq, beforeIdx int64
+			if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+				t.Fatal(err)
+			}
 			plan, err := explainStatement(ctx, tx, query.sql, query.args...)
 			if err != nil {
 				t.Fatal(err)
 			}
+			var afterSeq, afterIdx int64
+			if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
 			if strings.Contains(query.name, "inflight IDs") {
 				encoded, err := json.Marshal(plan)
 				if err != nil {
