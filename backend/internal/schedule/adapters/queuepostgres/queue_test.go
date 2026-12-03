@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -19,6 +20,7 @@ func TestUserQueue(t *testing.T) {
 		{name: "success", setup: func(db *fakeDB) {
 			db.queryRows = []fakeRows{{items: [][]any{{"person", int64(4), float64(12)}, {"sizes", int64(1), float64(8)}}}}
 		}},
+		{name: "uninitialized counters", setup: func(db *fakeDB) { db.uninitialized = true }, wantErr: true},
 		{name: "invalid dependencies", wantErr: true},
 		{name: "query failure", setup: func(db *fakeDB) { db.queryErrors[1] = errors.New("query") }, wantErr: true},
 		{name: "scan failure", setup: func(db *fakeDB) {
@@ -163,14 +165,15 @@ func TestPublishQueueStateIncludesKeylessPendingCount(t *testing.T) {
 }
 
 type fakeDB struct {
-	rowValues   map[int]int64
-	queryCalls  int
-	queryRows   []fakeRows
-	queryErrors map[int]error
-	rowCalls    int
-	rowErrors   map[int]error
-	beginErr    error
-	tx          *fakeTx
+	uninitialized bool
+	rowValues     map[int]int64
+	queryCalls    int
+	queryRows     []fakeRows
+	queryErrors   map[int]error
+	rowCalls      int
+	rowErrors     map[int]error
+	beginErr      error
+	tx            *fakeTx
 }
 
 func newFakeDB() *fakeDB {
@@ -200,7 +203,10 @@ func (d *fakeDB) Query(_ context.Context, _ string, _ ...any) (rows, error) {
 	return &d.queryRows[d.queryCalls-1], nil
 }
 
-func (d *fakeDB) QueryRow(context.Context, string, ...any) row {
+func (d *fakeDB) QueryRow(_ context.Context, query string, _ ...any) row {
+	if strings.Contains(query, "queue_counter_state") {
+		return fakeRow{value: !d.uninitialized}
+	}
 	d.rowCalls++
 	value := int64(11)
 	if v, ok := d.rowValues[d.rowCalls]; ok {
@@ -228,6 +234,8 @@ func (r fakeRow) Scan(dest ...any) error {
 	switch target := dest[0].(type) {
 	case *int64:
 		*target = r.value.(int64)
+	case *bool:
+		*target = r.value.(bool)
 	default:
 		return fmt.Errorf("unsupported destination %T", dest[0])
 	}

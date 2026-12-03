@@ -72,8 +72,8 @@ func TestIdleReason(t *testing.T) {
 		{"invalid key only", Pending{Total: 2}, []KeyStatus{{KeyID: 1, Status: "revoked", Limit: 10}}, ReasonNoKey},
 		{"items without key", Pending{Total: 2, WithoutKey: 2}, []KeyStatus{valid}, ReasonNoKey},
 		{"quota spent", Pending{Total: 2}, []KeyStatus{spent}, ReasonQuotaExhausted},
-		{"not before later", Pending{Total: 2, NotBeforeLater: 2}, []KeyStatus{valid}, ReasonNotBeforeLater},
-		{"unknown", Pending{Total: 2, NotBeforeLater: 1}, []KeyStatus{valid}, ReasonUnknown},
+		{"not before later", Pending{Total: 2}, []KeyStatus{valid}, ReasonNotBeforeLater},
+		{"unknown", Pending{Total: 2, HasDueKey: true}, []KeyStatus{valid}, ReasonUnknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

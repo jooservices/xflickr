@@ -18,11 +18,12 @@ type fixedClock struct{ at time.Time }
 func (c fixedClock) Now() time.Time { return c.at }
 
 type fakeQuerier struct {
-	queueRows []queueRow
-	backlog   int64
-	oldest    *time.Time
-	queryErr  error
-	outboxErr error
+	uninitialized bool
+	queueRows     []queueRow
+	backlog       int64
+	oldest        *time.Time
+	queryErr      error
+	outboxErr     error
 }
 
 type queueRow struct {
@@ -42,6 +43,9 @@ func (f fakeQuerier) Query(_ context.Context, query string, _ ...any) (pgx.Rows,
 }
 
 func (f fakeQuerier) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+	if contains(query, "queue_counter_state") {
+		return readyRow{initialized: !f.uninitialized}
+	}
 	if f.outboxErr != nil {
 		return errRow{err: f.outboxErr}
 	}
@@ -98,6 +102,13 @@ func (r outboxRow) Scan(dest ...any) error {
 
 type errRow struct{ err error }
 
+type readyRow struct{ initialized bool }
+
+func (r readyRow) Scan(dest ...any) error {
+	*dest[0].(*bool) = r.initialized
+	return nil
+}
+
 func (r errRow) Scan(...any) error { return r.err }
 
 func contains(s, sub string) bool {
@@ -153,5 +164,15 @@ func TestRiverCollectorEmitsCatalogueSamples(t *testing.T) {
 	}
 	if _, err := collector.Collect(nil); err == nil {
 		t.Fatal("expected nil context")
+	}
+}
+
+func TestRiverCollectorRejectsUninitializedCounters(t *testing.T) {
+	collector, err := river.NewCollector(fakeQuerier{uninitialized: true}, fixedClock{at: time.Now()}, "scheduler", "node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collector.Collect(t.Context()); err == nil {
+		t.Fatal("expected uninitialized counter error")
 	}
 }

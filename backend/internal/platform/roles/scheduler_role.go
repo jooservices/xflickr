@@ -75,6 +75,8 @@ func (schedulerRole) Run(ctx context.Context) error {
 	defer stopHealth()
 	stopMetrics := startMetricsCollection(ctx, pool, redisClient, cfg, "scheduler", "", true, slog.Default())
 	defer stopMetrics()
+	stopCounterReconcile := startQueueCounterReconcile(ctx, schedulepostgres.NewCounterReconciler(pool, slog.Default()), slog.Default())
+	defer stopCounterReconcile()
 	blobs, err := newBlobStore(ctx, cfg)
 	if err != nil {
 		return err

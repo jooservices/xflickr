@@ -39,13 +39,10 @@ var _ ops.Store = Store{}
 
 // Snapshot reads every number of the health report.
 func (s Store) Snapshot(ctx context.Context) (ops.Snapshot, error) {
-	if ctx == nil || s.Pool == nil {
-		return ops.Snapshot{}, errors.New("ops: postgres pool is required")
+	if err := s.requireCounters(ctx); err != nil {
+		return ops.Snapshot{}, err
 	}
-	timeout := s.StatementTimeout
-	if timeout <= 0 {
-		timeout = DefaultStatementTimeout
-	}
+	timeout := s.timeout()
 	if s.DB != nil {
 		tx, err := s.DB.Begin(ctx)
 		if err != nil {
@@ -67,6 +64,31 @@ func (s Store) Snapshot(ctx context.Context) (ops.Snapshot, error) {
 		return snap, nil
 	}
 	return s.snapshotWith(ctx, s.Pool)
+}
+
+func (s Store) requireCounters(ctx context.Context) error {
+	if ctx == nil || s.Pool == nil {
+		return errors.New("ops: postgres pool is required")
+	}
+	// Readiness is a single-row guard, independent of the per-metric timeout.
+	// Tests deliberately set that timeout to 1ms to exercise SAVEPOINT recovery.
+	readCtx, cancel := context.WithTimeout(ctx, max(s.timeout(), DefaultStatementTimeout))
+	defer cancel()
+	var initialized bool
+	if err := s.Pool.QueryRow(readCtx, `SELECT initialized FROM queue_counter_state WHERE id=TRUE`).Scan(&initialized); err != nil {
+		return fmt.Errorf("ops: read queue counter state: %w", err)
+	}
+	if !initialized {
+		return errors.New("ops: queue counters are not initialized")
+	}
+	return nil
+}
+
+func (s Store) timeout() time.Duration {
+	if s.StatementTimeout > 0 {
+		return s.StatementTimeout
+	}
+	return DefaultStatementTimeout
 }
 
 // recoveringQuerier isolates each statement behind a SAVEPOINT so a cancelled
@@ -176,16 +198,32 @@ func (r *recoveringRows) finish(err error) {
 	_, _ = r.tx.Exec(r.ctx, "RELEASE SAVEPOINT "+r.sp)
 }
 
+const (
+	workItemStateCountsSQL = `SELECT state, sum(total)::bigint FROM work_item_counters GROUP BY state`
+	riverJobStateCountsSQL = `SELECT state::text, sum(total)::bigint FROM river_job_counters GROUP BY state`
+	failureCountSQL        = `SELECT COALESCE(sum(credential_failures),0)::bigint FROM work_item_counters`
+	pendingWorkSQL         = `SELECT
+  (SELECT COALESCE(sum(total),0)::bigint FROM work_item_counters WHERE state='pending'),
+  (SELECT COALESCE(sum(keyless_pending),0)::bigint FROM work_item_counters WHERE state='pending'),
+  COALESCE((SELECT true FROM work_items WHERE state='pending' AND key_id IS NOT NULL AND (not_before AT TIME ZONE 'UTC') <= (now() AT TIME ZONE 'UTC') ORDER BY (not_before AT TIME ZONE 'UTC') LIMIT 1), false),
+  (SELECT min(created_at) FROM work_items WHERE state='pending')`
+	photoSizesJobsSQL = `SELECT
+  COALESCE(sum(photo_sizes) FILTER (WHERE state IN ('pending','scheduled','retryable')),0)::bigint,
+  COALESCE(sum(photo_sizes) FILTER (WHERE state='available'),0)::bigint,
+  COALESCE(sum(photo_sizes) FILTER (WHERE state='running'),0)::bigint
+FROM river_job_counters`
+)
+
 func (s Store) snapshotWith(ctx context.Context, q Querier) (ops.Snapshot, error) {
 	var snap ops.Snapshot
 	var err error
 	if snap.Counts, snap.CountsEstimated, err = s.counts(ctx, q, &snap); err != nil {
 		return ops.Snapshot{}, err
 	}
-	if snap.WorkItems, err = s.grouped(ctx, q, &snap, "work_items", workItemStates, `SELECT state, count(*) FROM work_items GROUP BY state`); err != nil {
+	if snap.WorkItems, err = s.grouped(ctx, q, &snap, "work_items", workItemStates, workItemStateCountsSQL); err != nil {
 		return ops.Snapshot{}, err
 	}
-	if snap.RiverJobs, err = s.grouped(ctx, q, &snap, "river_jobs", riverStates, `SELECT state::text, count(*) FROM river_job GROUP BY state`); err != nil {
+	if snap.RiverJobs, err = s.grouped(ctx, q, &snap, "river_jobs", riverStates, riverJobStateCountsSQL); err != nil {
 		return ops.Snapshot{}, err
 	}
 	if snap.PhotoSizesJobs, err = s.photoSizesJobs(ctx, q, &snap); err != nil {
@@ -199,7 +237,7 @@ func (s Store) snapshotWith(ctx context.Context, q Querier) (ops.Snapshot, error
 	}
 	snap.FailedWorkItems = snap.WorkItems["failed"]
 	snap.DeadJobs = snap.RiverJobs["discarded"]
-	if err := s.queryRow(ctx, q, &snap, "credential_decryption_failures", `SELECT count(*) FROM work_items WHERE (state = 'pending' AND last_error = 'credential_decryption_unavailable') OR (state = 'failed' AND last_error LIKE '%crypto: authentication failed%')`).Scan(&snap.CredentialDecryptionFailures); err != nil {
+	if err := s.queryRow(ctx, q, &snap, "credential_decryption_failures", failureCountSQL).Scan(&snap.CredentialDecryptionFailures); err != nil {
 		return ops.Snapshot{}, err
 	}
 	if err := s.queryRow(ctx, q, &snap, "recent_calls", `SELECT
@@ -210,8 +248,7 @@ FROM api_call_log WHERE called_at > now() - interval '1 hour'`).Scan(&snap.Calls
 		return ops.Snapshot{}, err
 	}
 	var oldest *time.Time
-	if err := s.queryRow(ctx, q, &snap, "pending_work", `SELECT count(*), count(*) FILTER (WHERE key_id IS NULL), count(*) FILTER (WHERE key_id IS NOT NULL AND not_before > now()), min(created_at)
-FROM work_items WHERE state = 'pending'`).Scan(&snap.Pending.Total, &snap.Pending.WithoutKey, &snap.Pending.NotBeforeLater, &oldest); err != nil {
+	if err := s.queryRow(ctx, q, &snap, "pending_work", pendingWorkSQL).Scan(&snap.Pending.Total, &snap.Pending.WithoutKey, &snap.Pending.HasDueKey, &oldest); err != nil {
 		return ops.Snapshot{}, err
 	}
 	if oldest != nil {
@@ -226,13 +263,7 @@ FROM work_items WHERE state = 'pending'`).Scan(&snap.Pending.Total, &snap.Pendin
 // with the partial index. The field is a backlog signal, not a photo total.
 func (s Store) photoSizesJobs(ctx context.Context, q Querier, snap *ops.Snapshot) (ops.LaneJobs, error) {
 	var waiting, ready, running int64
-	if err := s.queryRow(ctx, q, snap, "photo_sizes_river", `SELECT
-  count(*) FILTER (WHERE state IN ('pending','scheduled','retryable')),
-  count(*) FILTER (WHERE state='available'),
-  count(*) FILTER (WHERE state='running')
-FROM river_job
-WHERE args->>'kind'='photo.sizes'
-  AND state IN ('available','pending','scheduled','retryable','running')`).Scan(&waiting, &ready, &running); err != nil {
+	if err := s.queryRow(ctx, q, snap, "photo_sizes_river", photoSizesJobsSQL).Scan(&waiting, &ready, &running); err != nil {
 		return ops.LaneJobs{}, err
 	}
 	return ops.LaneJobs{Pending: waiting, Ready: ready, Running: running}, nil
