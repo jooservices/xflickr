@@ -51,9 +51,9 @@ func TestSessionStoreSlidingExpiryAndCSRF(t *testing.T) {
 	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
 		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use the shared worktree database")
 	}
+	pool := openSessionPool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	pool := openSessionPool(t)
 	repository := postgres.New(pool)
 	owner := insertSessionUser(t, ctx, pool, repository, "owner")
 	other := insertSessionUser(t, ctx, pool, repository, "other")
