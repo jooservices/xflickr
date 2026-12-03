@@ -162,19 +162,24 @@ func TestEnqueueSkipsUnchangedWorkItemWrites(t *testing.T) {
 	if err := postgres.Enqueue(ctx, tx, item); err != nil {
 		t.Fatal(err)
 	}
-	var before int64
-	if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&before); err != nil {
-		t.Fatal(err)
+	readUpdates := func() int64 {
+		t.Helper()
+		if _, err := tx.Exec(ctx, `SELECT pg_stat_clear_snapshot()`); err != nil {
+			t.Fatal(err)
+		}
+		var updates int64
+		if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&updates); err != nil {
+			t.Fatal(err)
+		}
+		return updates
 	}
+	before := readUpdates()
 	for range 1000 {
 		if err := postgres.Enqueue(ctx, tx, item); err != nil {
 			t.Fatal(err)
 		}
 	}
-	var after int64
-	if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&after); err != nil {
-		t.Fatal(err)
-	}
+	after := readUpdates()
 	if after != before {
 		t.Fatalf("1000 unchanged enqueue calls updated %d rows, want zero", after-before)
 	}
@@ -182,8 +187,13 @@ func TestEnqueueSkipsUnchangedWorkItemWrites(t *testing.T) {
 	if err := postgres.Enqueue(ctx, tx, item); err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&after); err != nil {
+	after = readUpdates()
+	var storedPriority int
+	if err := tx.QueryRow(ctx, `SELECT priority_base FROM work_items WHERE user_id=$1 AND subject_key=$2`, userID, subject).Scan(&storedPriority); err != nil {
 		t.Fatal(err)
+	}
+	if storedPriority != 10 {
+		t.Fatalf("priority after dedupe = %d, want 10", storedPriority)
 	}
 	if after != before+1 {
 		t.Fatalf("priority increase updated %d rows, want one", after-before)

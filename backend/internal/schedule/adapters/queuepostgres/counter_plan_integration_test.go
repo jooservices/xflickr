@@ -114,14 +114,14 @@ func TestQueueReadsAvoidBaseTableScansOn400kRows(t *testing.T) {
 		{"queue publisher", func() error { return store.PublishQueueState(ctx) }},
 	} {
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if err := request.run(); err != nil {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("%s work_items delta: seq_scan=%d idx_scan=%d", request.name, afterSeq-beforeSeq, afterIdx-beforeIdx)

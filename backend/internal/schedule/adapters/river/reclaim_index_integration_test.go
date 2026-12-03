@@ -131,7 +131,8 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 			indexRelation: "work_items",
 			indexNames:    []string{"work_items_active_worker_count_idx", "work_items_active_node_count_idx", "work_items_active_key_count_idx"},
 			maxRows:       500,
-			maxBuffers:    500,
+			// A cold index scan can touch both heap and index pages for 500 rows.
+			maxBuffers: 1000,
 		},
 		{
 			name: "pump key inflight IDs",
@@ -152,7 +153,8 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 			name:          "pump keyless pending probe",
 			sql:           keylessPendingExistsSQL,
 			indexRelation: "work_items",
-			indexName:     "work_items_pending_keyless_due_idx",
+			indexNames:    []string{"work_items_pending_keyless_due_idx", "work_items_pending_plan_backlog_idx"},
+			maxBuffers:    1000,
 		},
 		{
 			name:          "pump key assignment candidates",
@@ -207,13 +209,13 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 
 	for tick := 1; tick <= 3; tick++ {
 		var seqScansBefore int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansBefore); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&seqScansBefore); err != nil {
 			t.Fatal(err)
 		}
 		for _, query := range queries {
 			t.Run(fmt.Sprintf("tick-%d/%s", tick, query.name), func(t *testing.T) {
 				var beforeSeq, beforeIdx int64
-				if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 					t.Fatal(err)
 				}
 				plan, err := explainStatement(ctx, tx, query.sql, query.args...)
@@ -221,7 +223,7 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 					t.Fatal(err)
 				}
 				var afterSeq, afterIdx int64
-				if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 					t.Fatal(err)
 				}
 				t.Logf("work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -279,7 +281,7 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 			})
 		}
 		var seqScansAfter int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansAfter); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&seqScansAfter); err != nil {
 			t.Fatal(err)
 		}
 		if delta := seqScansAfter - seqScansBefore; delta != 0 {
@@ -292,7 +294,7 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 	weights := domain.ScoreWeights{PlanWeight: 10, DirectAction: 100, Starred: 20, Depth: 5, AgeMinutes: .1}
 	for tick := 1; tick <= 3; tick++ {
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.Pump(ctx, settings, internalCapacity(10), internalQueue{}); err != nil {
@@ -305,7 +307,7 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("actual tick %d work_items delta: seq_scan=%d idx_scan=%d", tick, afterSeq-beforeSeq, afterIdx-beforeIdx)

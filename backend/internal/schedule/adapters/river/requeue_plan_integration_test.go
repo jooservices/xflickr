@@ -50,7 +50,7 @@ func TestRequeueUsesIndexesOn400kWorkItems(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var beforeSeq, beforeIdx int64
-			if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 				t.Fatal(err)
 			}
 			rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) "+test.query, test.args...)
@@ -73,7 +73,7 @@ func TestRequeueUsesIndexesOn400kWorkItems(t *testing.T) {
 			}
 			rows.Close()
 			var afterSeq, afterIdx int64
-			if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("requeue %s work_items delta: seq_scan=%d idx_scan=%d", test.name, afterSeq-beforeSeq, afterIdx-beforeIdx)

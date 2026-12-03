@@ -48,7 +48,7 @@ func TestCounterReconcileUsesOneScheduledWorkItemsScanOn400k(t *testing.T) {
 		t.Fatal(err)
 	}
 	var beforeSeq, beforeIdx int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 		t.Fatal(err)
 	}
 	var corrected int64
@@ -56,7 +56,7 @@ func TestCounterReconcileUsesOneScheduledWorkItemsScanOn400k(t *testing.T) {
 		t.Fatal(err)
 	}
 	var afterSeq, afterIdx int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("hourly reconcile work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -66,14 +66,14 @@ func TestCounterReconcileUsesOneScheduledWorkItemsScanOn400k(t *testing.T) {
 	measure := func(name string, run func() error) {
 		t.Helper()
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if err := run(); err != nil {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("schedule %s work_items delta: seq_scan=%d idx_scan=%d", name, afterSeq-beforeSeq, afterIdx-beforeIdx)

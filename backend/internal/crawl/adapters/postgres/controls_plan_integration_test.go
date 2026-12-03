@@ -76,7 +76,7 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 	cycle := &CycleRepository{begin: func(ctx context.Context) (cycleTx, error) { return tx.Begin(ctx) }}
 	for tick := 1; tick <= 3; tick++ {
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := cycle.ScheduleNext(ctx, userID, time.Now(), 24*time.Hour, 30*24*time.Hour); err != nil {
@@ -86,7 +86,7 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("crawl cycle tick %d work_items delta: seq_scan=%d idx_scan=%d", tick, afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -103,14 +103,14 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 		{"select", func() error { return controls.Select(ctx, userID, email+"1", time.Now().Add(time.Hour)) }},
 	} {
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if err := request.run(); err != nil {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("crawl control %s work_items delta: seq_scan=%d idx_scan=%d", request.name, afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -132,7 +132,7 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 	writer := workTx{tx: tx}
 	for tick := 1; tick <= 3; tick++ {
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := engine.Load(ctx, pageID); err != nil {
@@ -165,7 +165,7 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("crawl page tick %d work_items delta: seq_scan=%d idx_scan=%d", tick, afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -217,14 +217,14 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 			t.Fatal(err)
 		}
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if err := request.run(); err != nil {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("crawl stop %s work_items delta: seq_scan=%d idx_scan=%d", request.name, afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -247,14 +247,14 @@ func TestCrawlStatusPlansStayBoundedOn400kWorkItems(t *testing.T) {
 			t.Fatal(err)
 		}
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		if err := operation.run(); err != nil {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("crawl %s work_items delta: seq_scan=%d idx_scan=%d", operation.name, afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -282,7 +282,7 @@ func (db controlPlanTx) Exec(ctx context.Context, query string, args ...any) err
 func assertCrawlStatusPlan(t *testing.T, ctx context.Context, tx pgx.Tx, query string, userID int64, maxBlocks int64) {
 	t.Helper()
 	var beforeSeq, beforeIdx int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 		t.Fatal(err)
 	}
 	var raw []byte
@@ -290,7 +290,7 @@ func assertCrawlStatusPlan(t *testing.T, ctx context.Context, tx pgx.Tx, query s
 		t.Fatal(err)
 	}
 	var afterSeq, afterIdx int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("crawl status work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)

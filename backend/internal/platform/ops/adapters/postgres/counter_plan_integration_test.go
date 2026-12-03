@@ -59,7 +59,7 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 	baseScan := regexp.MustCompile(`Seq Scan on (work_items|river_job)(\s|$)`)
 	for _, query := range queries {
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, FORMAT TEXT) "+query)
@@ -83,7 +83,7 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 		}
 		rows.Close()
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("health work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -99,7 +99,7 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 			}
 		}
 		var beforeSeq, beforeIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 			t.Fatal(err)
 		}
 		var raw []byte
@@ -107,7 +107,7 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 			t.Fatal(err)
 		}
 		var afterSeq, afterIdx int64
-		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("health pending due=%t work_items delta: seq_scan=%d idx_scan=%d", due, afterSeq-beforeSeq, afterIdx-beforeIdx)
@@ -129,14 +129,14 @@ func TestHealthStatementsAvoidWorkItemScanOn400kRows(t *testing.T) {
 		}
 	}
 	var beforeSeq, beforeIdx int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&beforeSeq, &beforeIdx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := (Store{Pool: tx}).Snapshot(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var afterSeq, afterIdx int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq_scan,idx_scan FROM pg_stat_xact_user_tables WHERE relid='work_items'::regclass`).Scan(&afterSeq, &afterIdx); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("health snapshot work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
