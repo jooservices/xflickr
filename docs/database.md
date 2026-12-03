@@ -572,9 +572,9 @@ not production latency guarantees.
 The pump, reclaim and rescore plan regression executes their bounded SQL
 statements on a 400,000-work-item and 100,000-River-job fixture. The
 `pg_stat_xact_user_tables.seq_scan` delta for `work_items` across those
-statements was **0**, below the ticket's combined budget of two per minute.
-This measures the statements in a test transaction, not a live scheduler
-minute with concurrent traffic.
+statements was **0 in each of three repeated ticks**, below the ticket's
+combined budget of two per minute. This replays the constituent SQL statements
+in a test transaction, not a live scheduler minute with concurrent traffic.
 
 | Statement group | `seq_scan` delta | `idx_scan` delta |
 | --- | ---: | ---: |

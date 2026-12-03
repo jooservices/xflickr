@@ -196,86 +196,88 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 		},
 	}
 
-	var seqScansBefore int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansBefore); err != nil {
-		t.Fatal(err)
-	}
-	for _, query := range queries {
-		t.Run(query.name, func(t *testing.T) {
-			var beforeSeq, beforeIdx int64
-			if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
-				t.Fatal(err)
-			}
-			plan, err := explainStatement(ctx, tx, query.sql, query.args...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var afterSeq, afterIdx int64
-			if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
-			if strings.Contains(query.name, "inflight IDs") {
-				encoded, err := json.Marshal(plan)
+	for tick := 1; tick <= 3; tick++ {
+		var seqScansBefore int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansBefore); err != nil {
+			t.Fatal(err)
+		}
+		for _, query := range queries {
+			t.Run(fmt.Sprintf("tick-%d/%s", tick, query.name), func(t *testing.T) {
+				var beforeSeq, beforeIdx int64
+				if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&beforeSeq, &beforeIdx); err != nil {
+					t.Fatal(err)
+				}
+				plan, err := explainStatement(ctx, tx, query.sql, query.args...)
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Logf("EXPLAIN (ANALYZE, BUFFERS) %s: %s", query.name, encoded)
-			}
-			seqScan := containsWorkItemsSeqScan(plan.Plan)
-			t.Logf("work_items_seq_scan=%t", seqScan)
-			if seqScan {
-				t.Error("query performs a Seq Scan on work_items")
-			}
-			indexNames := query.indexNames
-			if len(indexNames) == 0 && query.indexName != "" {
-				indexNames = []string{query.indexName}
-			}
-			var actualRows float64
-			indexFound := len(indexNames) == 0
-			for _, indexName := range indexNames {
-				if containsIndexOnRelation(plan.Plan, query.indexRelation, indexName) {
-					indexFound = true
+				var afterSeq, afterIdx int64
+				if err := tx.QueryRow(ctx, `SELECT seq_scan, idx_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&afterSeq, &afterIdx); err != nil {
+					t.Fatal(err)
 				}
-				if rows := maxActualRowsOnIndex(plan.Plan, query.indexRelation, indexName); rows > actualRows {
-					actualRows = rows
+				t.Logf("work_items delta: seq_scan=%d idx_scan=%d", afterSeq-beforeSeq, afterIdx-beforeIdx)
+				if strings.Contains(query.name, "inflight IDs") {
+					encoded, err := json.Marshal(plan)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Logf("EXPLAIN (ANALYZE, BUFFERS) %s: %s", query.name, encoded)
 				}
-			}
-			if !indexFound {
-				t.Errorf("query does not use any of %v; plan=%+v", indexNames, plan.Plan)
-			}
-			if query.maxRows > 0 {
-				if actualRows > float64(query.maxRows) {
-					t.Errorf("%s read %.0f indexed rows, want at most %d", query.name, actualRows, query.maxRows)
+				seqScan := containsWorkItemsSeqScan(plan.Plan)
+				t.Logf("work_items_seq_scan=%t", seqScan)
+				if seqScan {
+					t.Error("query performs a Seq Scan on work_items")
 				}
-			}
-			if query.maxBuffers > 0 {
-				buffers := plan.Plan.SharedHitBlocks + plan.Plan.SharedReadBlocks
-				if buffers > query.maxBuffers {
-					t.Errorf("%s touched %d shared buffers, want at most %d", query.name, buffers, query.maxBuffers)
+				indexNames := query.indexNames
+				if len(indexNames) == 0 && query.indexName != "" {
+					indexNames = []string{query.indexName}
 				}
-			}
-			if query.name == "Reclaim expired lease selection" {
-				if loops := maxActualLoopsOnRelation(plan.Plan, "river_job"); loops > 100 {
-					t.Errorf("Reclaim inspected River jobs %.0f times, want at most 100", loops)
+				var actualRows float64
+				indexFound := len(indexNames) == 0
+				for _, indexName := range indexNames {
+					if containsIndexOnRelation(plan.Plan, query.indexRelation, indexName) {
+						indexFound = true
+					}
+					if rows := maxActualRowsOnIndex(plan.Plan, query.indexRelation, indexName); rows > actualRows {
+						actualRows = rows
+					}
 				}
-				if !containsIndexOnRelation(plan.Plan, "river_job", "river_job_active_work_item_idx") {
-					t.Error("Reclaim lease selector does not use river_job_active_work_item_idx")
+				if !indexFound {
+					t.Errorf("query does not use any of %v; plan=%+v", indexNames, plan.Plan)
 				}
-				if containsSeqScanOnRelation(plan.Plan, "river_job") {
-					t.Error("Reclaim lease selector performs a Seq Scan on river_job")
+				if query.maxRows > 0 {
+					if actualRows > float64(query.maxRows) {
+						t.Errorf("%s read %.0f indexed rows, want at most %d", query.name, actualRows, query.maxRows)
+					}
 				}
-			}
-		})
+				if query.maxBuffers > 0 {
+					buffers := plan.Plan.SharedHitBlocks + plan.Plan.SharedReadBlocks
+					if buffers > query.maxBuffers {
+						t.Errorf("%s touched %d shared buffers, want at most %d", query.name, buffers, query.maxBuffers)
+					}
+				}
+				if query.name == "Reclaim expired lease selection" {
+					if loops := maxActualLoopsOnRelation(plan.Plan, "river_job"); loops > 100 {
+						t.Errorf("Reclaim inspected River jobs %.0f times, want at most 100", loops)
+					}
+					if !containsIndexOnRelation(plan.Plan, "river_job", "river_job_active_work_item_idx") {
+						t.Error("Reclaim lease selector does not use river_job_active_work_item_idx")
+					}
+					if containsSeqScanOnRelation(plan.Plan, "river_job") {
+						t.Error("Reclaim lease selector performs a Seq Scan on river_job")
+					}
+				}
+			})
+		}
+		var seqScansAfter int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansAfter); err != nil {
+			t.Fatal(err)
+		}
+		if delta := seqScansAfter - seqScansBefore; delta > 2 {
+			t.Errorf("tick %d pump, reclaim and rescore statements caused %d work_items sequential scans, want at most 2", tick, delta)
+		}
+		t.Logf("tick %d pump, reclaim and rescore work_items seq_scan delta=%d", tick, seqScansAfter-seqScansBefore)
 	}
-	var seqScansAfter int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname='work_items'`).Scan(&seqScansAfter); err != nil {
-		t.Fatal(err)
-	}
-	if delta := seqScansAfter - seqScansBefore; delta > 2 {
-		t.Errorf("pump, reclaim and rescore statements caused %d work_items sequential scans, want at most 2", delta)
-	}
-	t.Logf("pump, reclaim and rescore work_items seq_scan delta=%d", seqScansAfter-seqScansBefore)
 }
 
 func containsSeqScanOnRelation(node explainNode, relation string) bool {
