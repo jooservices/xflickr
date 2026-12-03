@@ -313,7 +313,7 @@ WHERE w.id = batch.id AND w.score IS DISTINCT FROM batch.score`
 type nestedScheduleDB struct{ pgx.Tx }
 
 func (db nestedScheduleDB) Acquire(context.Context) (scheduleConnection, error) {
-	return nestedScheduleConn{db.Tx}, nil
+	return nestedScheduleConn(db), nil
 }
 
 type nestedScheduleConn struct{ pgx.Tx }
