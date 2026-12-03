@@ -1520,4 +1520,5 @@ type WorkItemCounter struct {
 	Total              int64
 	KeylessPending     int64
 	CredentialFailures int64
+	Kind               string
 }

@@ -107,24 +107,25 @@ func reconcileCounterRows(ctx context.Context, tx pgx.Tx) (CounterDrift, error) 
 }
 
 const reconcileWorkItemCountersSQL = `WITH actual AS (
-    SELECT user_id,state,CASE WHEN kind ILIKE '%size%' THEN 'sizes' ELSE 'person' END AS lane,
+    SELECT user_id,state,CASE WHEN kind ILIKE '%size%' THEN 'sizes' ELSE 'person' END AS lane,kind,
            (id % 64)::smallint AS shard,count(*) AS total,
            count(*) FILTER (WHERE state='pending' AND key_id IS NULL) AS keyless_pending,
            count(*) FILTER (WHERE (state='pending' AND last_error='credential_decryption_unavailable')
              OR (state='failed' AND last_error LIKE '%crypto: authentication failed%')) AS credential_failures
-    FROM work_items GROUP BY 1,2,3,4
+    FROM work_items GROUP BY 1,2,3,4,5
 ), delta AS (
     SELECT COALESCE(a.user_id,c.user_id) AS user_id, COALESCE(a.state,c.state) AS state,
-           COALESCE(a.lane,c.lane) AS lane, COALESCE(a.shard,c.shard) AS shard,
+           COALESCE(a.lane,c.lane) AS lane, COALESCE(a.kind,c.kind) AS kind,
+           COALESCE(a.shard,c.shard) AS shard,
            COALESCE(a.total,0)-COALESCE(c.total,0) AS total,
            COALESCE(a.keyless_pending,0)-COALESCE(c.keyless_pending,0) AS keyless_pending,
            COALESCE(a.credential_failures,0)-COALESCE(c.credential_failures,0) AS credential_failures
-    FROM actual a FULL JOIN work_item_counters c USING (user_id,state,lane,shard)
+    FROM actual a FULL JOIN work_item_counters c USING (user_id,state,lane,kind,shard)
 ), applied AS (
-    INSERT INTO work_item_counters (user_id,state,lane,shard,total,keyless_pending,credential_failures)
-    SELECT user_id,state,lane,shard,total,keyless_pending,credential_failures FROM delta
-    WHERE total<>0 OR keyless_pending<>0 OR credential_failures<>0 ORDER BY user_id,state,lane,shard
-    ON CONFLICT (user_id,state,lane,shard) DO UPDATE
+    INSERT INTO work_item_counters (user_id,state,lane,kind,shard,total,keyless_pending,credential_failures)
+    SELECT user_id,state,lane,kind,shard,total,keyless_pending,credential_failures FROM delta
+    WHERE total<>0 OR keyless_pending<>0 OR credential_failures<>0 ORDER BY user_id,state,lane,kind,shard
+    ON CONFLICT (user_id,state,lane,kind,shard) DO UPDATE
     SET total=work_item_counters.total+EXCLUDED.total,
         keyless_pending=work_item_counters.keyless_pending+EXCLUDED.keyless_pending,
         credential_failures=work_item_counters.credential_failures+EXCLUDED.credential_failures
