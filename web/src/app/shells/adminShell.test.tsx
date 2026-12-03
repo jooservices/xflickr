@@ -27,9 +27,13 @@ type QuotaKey = {
 const quota = (keys: QuotaKey[]) =>
   http.get('*/admin/quota', () =>
     HttpResponse.json({
+      usable_hourly_quota: 3400,
       keys: keys.map((key) => ({
         label: `Key ${String(key.key_id)}`,
         limit: 3600,
+        configured_hourly_limit: 3600,
+        per_second_limit: 4,
+        burst: 5,
         trend: 'steady',
         ...key,
       })),
@@ -150,7 +154,7 @@ describe('admin shell', () => {
         calls += 1;
         return calls === 1
           ? new HttpResponse(null, { status: 500 })
-          : HttpResponse.json({ keys: [] });
+          : HttpResponse.json({ usable_hourly_quota: 3400, keys: [] });
       }),
     );
     renderApp({ session: adminSession, path: '/admin' });
@@ -226,7 +230,7 @@ describe('admin shell', () => {
     server.use(
       http.get('*/admin/quota', () => {
         hit();
-        return HttpResponse.json({ keys: [] });
+        return HttpResponse.json({ usable_hourly_quota: 3400, keys: [] });
       }),
     );
     renderApp({ session: userSession, path: '/admin' });

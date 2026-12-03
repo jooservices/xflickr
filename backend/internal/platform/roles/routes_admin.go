@@ -14,6 +14,8 @@ var adminRouteAccess = map[string]identityhttp.Access{
 	"GET /api/v1/admin/flags/{name}": identityhttp.AccessPublic,
 	"GET /admin/queue":               identityhttp.AccessAdmin,
 	"GET /admin/quota":               identityhttp.AccessAdmin,
+	"PUT /admin/quota/settings":      identityhttp.AccessAdmin,
+	"PUT /admin/quota/keys/{id}":     identityhttp.AccessAdmin,
 	"GET /admin/calls/stats":         identityhttp.AccessAdmin,
 	"GET /admin/metrics":             identityhttp.AccessAdmin,
 	"GET /admin/ops/status":          identityhttp.AccessAdmin,

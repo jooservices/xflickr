@@ -16,8 +16,17 @@ export interface AdminKeyQuota {
   node: string;
   /** @minimum 0 */
   used: number;
-  /** @minimum 1 */
+  /**
+   * Effective hourly grant ceiling after the global usable threshold and positive daily cap.
+   * @minimum 1
+   */
   limit: number;
+  /** @minimum 1 */
+  configured_hourly_limit: number;
+  /** @minimum 1 */
+  per_second_limit: number;
+  /** @minimum 1 */
+  burst: number;
   reset_at?: string;
   state: AdminKeyQuotaState;
   /** Current usage compared with the previous window at the same point in the hour. */

@@ -1655,9 +1655,16 @@ export const GetAdminQueueResponse = zod.object({
 /**
  * @summary Get the quota state of every API key
  */
+
 export const getAdminQuotaResponseKeysItemUsedMin = 0;
 
 export const GetAdminQuotaResponse = zod.object({
+  usable_hourly_quota: zod
+    .int()
+    .min(1)
+    .describe(
+      'Global soft threshold; each key uses the smaller of this and its configured hourly limit.',
+    ),
   keys: zod.array(
     zod.object({
       key_id: zod.int(),
@@ -1665,7 +1672,15 @@ export const GetAdminQuotaResponse = zod.object({
       label: zod.string(),
       node: zod.string().describe('Identifier of the node that reported the state.'),
       used: zod.int().min(getAdminQuotaResponseKeysItemUsedMin),
-      limit: zod.int().min(1),
+      limit: zod
+        .int()
+        .min(1)
+        .describe(
+          'Effective hourly grant ceiling after the global usable threshold and positive daily cap.',
+        ),
+      configured_hourly_limit: zod.int().min(1),
+      per_second_limit: zod.int().min(1),
+      burst: zod.int().min(1),
       reset_at: zod.iso.datetime({ offset: true }).optional(),
       state: zod.enum(['ok', 'cooling', 'exhausted']),
       trend: zod
@@ -1674,6 +1689,40 @@ export const GetAdminQuotaResponse = zod.object({
     }),
   ),
 });
+
+/**
+ * Applies to the next permit acquisition without restarting roles; the change is audited.
+ * @summary Change the global usable hourly quota threshold
+ */
+export const updateAdminUsableQuotaBodyUsableHourlyQuotaMax = 3600;
+
+export const UpdateAdminUsableQuotaBody = zod.object({
+  usable_hourly_quota: zod.int().min(1).max(updateAdminUsableQuotaBodyUsableHourlyQuotaMax),
+});
+
+export const UpdateAdminUsableQuotaResponse = zod.void();
+
+/**
+ * The global usable threshold still applies; the change is audited.
+ * @summary Change one key's hourly and per-second limits
+ */
+export const UpdateAdminKeyQuotaParams = zod.object({
+  id: zod.int(),
+});
+
+export const updateAdminKeyQuotaBodyPerHourLimitMax = 3600;
+
+export const updateAdminKeyQuotaBodyPerSecondLimitMax = 3600;
+
+export const updateAdminKeyQuotaBodyBurstMax = 3600;
+
+export const UpdateAdminKeyQuotaBody = zod.object({
+  per_hour_limit: zod.int().min(1).max(updateAdminKeyQuotaBodyPerHourLimitMax),
+  per_second_limit: zod.int().min(1).max(updateAdminKeyQuotaBodyPerSecondLimitMax),
+  burst: zod.int().min(1).max(updateAdminKeyQuotaBodyBurstMax),
+});
+
+export const UpdateAdminKeyQuotaResponse = zod.void();
 
 /**
  * @summary Get Flickr call statistics

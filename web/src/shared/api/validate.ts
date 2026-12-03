@@ -77,6 +77,8 @@ export const ROUTES: Route[] = [
   route('PUT', '/me/crawl/resume', contract.ResumeCrawlContactResponse),
   route('GET', '/admin/queue', contract.GetAdminQueueResponse),
   route('GET', '/admin/quota', contract.GetAdminQuotaResponse),
+  route('PUT', '/admin/quota/settings', contract.UpdateAdminUsableQuotaResponse),
+  route('PUT', '/admin/quota/keys/{id}', contract.UpdateAdminKeyQuotaResponse),
   route('GET', '/admin/metrics', contract.GetAdminMetricsResponse),
   route('GET', '/admin/calls/stats', contract.GetAdminCallStatsResponse),
   route('GET', '/admin/ops/status', contract.GetAdminOpsStatusResponse),

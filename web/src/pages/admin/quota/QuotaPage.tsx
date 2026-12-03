@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { AdminKeyQuota } from '../../../shared/api/gen/models';
+import { updateAdminKeyQuota, updateAdminUsableQuota } from '../../../shared/api/gen/admin/admin';
 import { EmptyState, ForbiddenState, Icon, useI18n, useLoadingTiming } from '../../../shared';
 import type { Locale, MessageKey } from '../../../shared';
 import styles from './QuotaPage.module.css';
@@ -58,12 +60,37 @@ function QuotaRow({
   keyData,
   now,
   locale,
+  onSaved,
 }: {
   keyData: AdminKeyQuota;
   now: number;
   locale: Locale;
+  onSaved: () => Promise<unknown>;
 }) {
   const { t } = useI18n();
+  const [hourly, setHourly] = useState(keyData.configured_hourly_limit);
+  const [perSecond, setPerSecond] = useState(keyData.per_second_limit);
+  const [burst, setBurst] = useState(keyData.burst);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  async function saveKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setSaveError(false);
+    try {
+      const response = await updateAdminKeyQuota(keyData.key_id, {
+        per_hour_limit: hourly,
+        per_second_limit: perSecond,
+        burst,
+      });
+      if (response.status !== 204) throw new Error('Could not update key quota');
+      await onSaved();
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
   const used = formatNumber(keyData.used, locale);
   const limit = formatNumber(keyData.limit, locale);
   const visibleUsed = Math.min(keyData.used, keyData.limit);
@@ -109,7 +136,98 @@ function QuotaRow({
       <td data-label={t('admin.quota.reset-time')}>
         <span data-testid="admin-quota-cooldown">{reset}</span>
       </td>
+      <td data-label={t('admin.quota.key-controls')}>
+        <details>
+          <summary>
+            {t('admin.quota.key-summary', {
+              hourly: formatNumber(keyData.configured_hourly_limit, locale),
+              rate: formatNumber(keyData.per_second_limit, locale),
+              burst: formatNumber(keyData.burst, locale),
+            })}
+          </summary>
+          <form className={styles.controls} onSubmit={(event) => void saveKey(event)}>
+            <label>
+              {t('admin.quota.configured-hourly')}
+              <input
+                type="number"
+                min={1}
+                max={3600}
+                required
+                value={hourly}
+                onChange={(event) => setHourly(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              {t('admin.quota.per-second')}
+              <input
+                type="number"
+                min={1}
+                max={3600}
+                required
+                value={perSecond}
+                onChange={(event) => setPerSecond(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              {t('admin.quota.burst')}
+              <input
+                type="number"
+                min={1}
+                max={3600}
+                required
+                value={burst}
+                onChange={(event) => setBurst(Number(event.target.value))}
+              />
+            </label>
+            <button type="submit" disabled={saving}>
+              {saving ? t('admin.quota.saving') : t('admin.quota.save')}
+            </button>
+            {saveError ? <span role="alert">{t('admin.quota.save-error')}</span> : null}
+          </form>
+          <p className={styles.note}>{t('admin.quota.rate-explanation')}</p>
+        </details>
+      </td>
     </tr>
+  );
+}
+
+function UsableQuotaForm({ value, onSaved }: { value: number; onSaved: () => Promise<unknown> }) {
+  const { t } = useI18n();
+  const [usable, setUsable] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(false);
+    try {
+      const response = await updateAdminUsableQuota({ usable_hourly_quota: usable });
+      if (response.status !== 204) throw new Error('Could not update usable quota');
+      await onSaved();
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <form className={styles.controls} onSubmit={(event) => void save(event)}>
+      <label>
+        {t('admin.quota.usable-hourly')}
+        <input
+          type="number"
+          min={1}
+          max={3600}
+          required
+          value={usable}
+          onChange={(event) => setUsable(Number(event.target.value))}
+        />
+      </label>
+      <button type="submit" disabled={saving}>
+        {saving ? t('admin.quota.saving') : t('admin.quota.save')}
+      </button>
+      {error ? <span role="alert">{t('admin.quota.save-error')}</span> : null}
+    </form>
   );
 }
 
@@ -199,6 +317,17 @@ export function QuotaPage() {
             ) : null}
           </div>
         ) : null}
+        {query.data ? (
+          <section className={styles.panel} aria-labelledby="admin-quota-settings-heading">
+            <h2 id="admin-quota-settings-heading">{t('admin.quota.settings')}</h2>
+            <UsableQuotaForm
+              key={query.data.usable_hourly_quota}
+              value={query.data.usable_hourly_quota}
+              onSaved={() => query.refetch()}
+            />
+            <p className={styles.note}>{t('admin.quota.effective-explanation')}</p>
+          </section>
+        ) : null}
         {query.data === undefined && query.isError ? (
           <div data-testid="admin-quota-error">
             <div className={styles.error} role="alert">
@@ -276,11 +405,18 @@ export function QuotaPage() {
                       <th scope="col">{t('admin.quota.used')}</th>
                       <th scope="col">{t('admin.quota.state')}</th>
                       <th scope="col">{t('admin.quota.reset-time')}</th>
+                      <th scope="col">{t('admin.quota.key-controls')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {query.data.keys.map((keyData) => (
-                      <QuotaRow key={keyData.key_id} keyData={keyData} now={now} locale={locale} />
+                      <QuotaRow
+                        key={`${keyData.key_id}:${keyData.configured_hourly_limit}:${keyData.per_second_limit}:${keyData.burst}`}
+                        keyData={keyData}
+                        now={now}
+                        locale={locale}
+                        onSaved={() => query.refetch()}
+                      />
                     ))}
                   </tbody>
                 </table>

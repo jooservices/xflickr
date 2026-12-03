@@ -8,5 +8,10 @@
 import type { AdminKeyQuota } from './adminKeyQuota';
 
 export interface AdminQuota {
+  /**
+   * Global soft threshold; each key uses the smaller of this and its configured hourly limit.
+   * @minimum 1
+   */
+  usable_hourly_quota: number;
   keys: AdminKeyQuota[];
 }

@@ -50,3 +50,71 @@ admin:
         content:
           application/json:
             schema: { $ref: ../schemas/common.yaml#/Error }
+
+admin_settings:
+  put:
+    operationId: UpdateAdminUsableQuota
+    tags: [admin]
+    summary: Change the global usable hourly quota threshold
+    description: Applies to the next permit acquisition without restarting roles; the change is audited.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/quota.yaml#/UpdateAdminUsableQuotaRequest }
+    responses:
+      '204': { description: Threshold saved and audited }
+      '400':
+        description: Invalid request
+        content:
+          application/json:
+            schema: { $ref: ../schemas/common.yaml#/Error }
+      '401':
+        description: Authentication required
+        content:
+          application/json:
+            schema: { $ref: ../schemas/common.yaml#/Error }
+      '403':
+        description: Administrator role required
+        content:
+          application/json:
+            schema: { $ref: ../schemas/common.yaml#/Error }
+
+admin_key_settings:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+  put:
+    operationId: UpdateAdminKeyQuota
+    tags: [admin]
+    summary: Change one key's hourly and per-second limits
+    description: The global usable threshold still applies; the change is audited.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/quota.yaml#/UpdateAdminKeyQuotaRequest }
+    responses:
+      '204': { description: Key quota saved and audited }
+      '400':
+        description: Invalid combination of limits
+        content:
+          application/json:
+            schema: { $ref: ../schemas/common.yaml#/Error }
+      '401':
+        description: Authentication required
+        content:
+          application/json:
+            schema: { $ref: ../schemas/common.yaml#/Error }
+      '403':
+        description: Administrator role required
+        content:
+          application/json:
+            schema: { $ref: ../schemas/common.yaml#/Error }
+      '404':
+        description: Key not found
+        content:
+          application/json:
+            schema: { $ref: ../schemas/common.yaml#/Error }

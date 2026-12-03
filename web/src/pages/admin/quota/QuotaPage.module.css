@@ -67,6 +67,45 @@
   background: var(--surface);
 }
 
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.controls label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.controls input {
+  width: 120px;
+  min-height: 40px;
+  padding: 6px;
+  border: 1px solid var(--line2);
+  border-radius: var(--btn-r);
+  background: var(--sunken);
+  color: var(--ink);
+  font: inherit;
+}
+.controls button {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--btn-r);
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.controls button:disabled {
+  opacity: 0.6;
+}
+.controls [role='alert'] {
+  color: var(--bad);
+}
+
 .panelHeading {
   align-items: center;
   margin-bottom: 12px;

@@ -22,10 +22,16 @@ read error or invalid ceiling fails closed. Lowering the ceiling leaves existing
 grants in the ledger; they continue counting until they expire from the rolling
 60-minute window.
 
-This slice wires the stored default into the governor. It does not yet provide
-an admin edit API or UI, an audit record for admin changes, or an accurate
-effective-limit value from `GET /admin/quota`. Direct database changes are for
-integration tests only.
+Administrators use the API quota page or `PUT /admin/quota/settings` with
+`{"usable_hourly_quota":3200}` to change the global threshold (1–3,600).
+`PUT /admin/quota/keys/{id}` accepts `per_hour_limit`, `per_second_limit`, and
+`burst` (each 1–3,600) for a valid key. Both endpoints return 204 on success,
+400 for invalid values, and the key endpoint returns 404 for a missing or
+revoked key. `GET /admin/quota` returns the global threshold, each key's
+configured limits, and `limit`, the effective hourly ceiling. Config changes
+and their `audit_events` records commit atomically. The budget provider reads
+PostgreSQL on each grant, so new calls use the new values without a restart.
+Already granted calls remain counted in the rolling window.
 
 The bucket refills at the key's per-second rate and never holds more tokens
 than the key's burst. The defaults are a rate of 4 requests per second and a

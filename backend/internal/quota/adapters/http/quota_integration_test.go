@@ -143,7 +143,7 @@ func TestQuotaEndpointsAfterCallsIntegration(t *testing.T) {
 	keys := quotapostgres.Keys{Pool: pool}
 	states := app.States{Keys: keys, Budgets: budgets, Live: quotaredis.Counters{Client: client, Prefix: prefix}, History: keys}
 	current := ownerID
-	handler := quotahttp.QuotaHandler{States: states, Node: "node-it", ActorID: func(context.Context) (int64, bool) { return current, true }}
+	handler := quotahttp.QuotaHandler{States: states, Admin: app.AdminQuota{Store: quotapostgres.AdminQuota{Pool: pool}}, Node: "node-it", ActorID: func(context.Context) (int64, bool) { return current, true }}
 	statusHandler := opshttp.Handler{Service: ops.Service{Store: opspostgres.Store{Pool: pool}}, ActorID: handler.ActorID}
 	router := gen.HandlerFromMux(quotaEndpointServer{handler: handler, status: statusHandler}, chi.NewRouter())
 

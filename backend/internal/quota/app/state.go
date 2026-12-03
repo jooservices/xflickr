@@ -15,9 +15,12 @@ var ErrKeyNotFound = errors.New("quota: key not found")
 
 // KeyInfo identifies a key whose state is reported.
 type KeyInfo struct {
-	ID     int64
-	UserID int64
-	Label  string
+	ID                    int64
+	UserID                int64
+	Label                 string
+	ConfiguredHourlyLimit int64
+	PerSecondLimit        int64
+	Burst                 int64
 }
 
 // KeyDirectory lists the keys that can report state.

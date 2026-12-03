@@ -80,6 +80,10 @@ paths:
     $ref: ./paths/queue.yaml#/admin_queue
   /admin/quota:
     $ref: ./paths/quota.yaml#/admin
+  /admin/quota/settings:
+    $ref: ./paths/quota.yaml#/admin_settings
+  /admin/quota/keys/{id}:
+    $ref: ./paths/quota.yaml#/admin_key_settings
   /admin/calls/stats:
     $ref: ./paths/calls.yaml#/stats
   /admin/metrics:
@@ -215,6 +219,10 @@ components:
       $ref: ./schemas/quota.yaml#/KeyQuota
     AdminQuota:
       $ref: ./schemas/quota.yaml#/AdminQuota
+    UpdateAdminUsableQuotaRequest:
+      $ref: ./schemas/quota.yaml#/UpdateAdminUsableQuotaRequest
+    UpdateAdminKeyQuotaRequest:
+      $ref: ./schemas/quota.yaml#/UpdateAdminKeyQuotaRequest
     OpsStatus:
       $ref: ./schemas/ops.yaml#/OpsStatus
     AdminOpenIncident:

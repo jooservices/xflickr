@@ -185,6 +185,14 @@ func (StrictHandler) GetAdminQuota(context.Context, gen.GetAdminQuotaRequestObje
 	return nil, errQuotaServedByQuota
 }
 
+func (StrictHandler) UpdateAdminUsableQuota(context.Context, gen.UpdateAdminUsableQuotaRequestObject) (gen.UpdateAdminUsableQuotaResponseObject, error) {
+	return nil, errQuotaServedByQuota
+}
+
+func (StrictHandler) UpdateAdminKeyQuota(context.Context, gen.UpdateAdminKeyQuotaRequestObject) (gen.UpdateAdminKeyQuotaResponseObject, error) {
+	return nil, errQuotaServedByQuota
+}
+
 func (StrictHandler) GetAdminCallStats(context.Context, gen.GetAdminCallStatsRequestObject) (gen.GetAdminCallStatsResponseObject, error) {
 	return nil, errQuotaServedByQuota
 }

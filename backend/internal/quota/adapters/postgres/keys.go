@@ -30,7 +30,7 @@ func (k Keys) Owned(ctx context.Context, userID, keyID int64) (app.KeyInfo, bool
 		return app.KeyInfo{}, false, errors.New("quota: key database, context, user and key are required")
 	}
 	info := app.KeyInfo{}
-	err := k.Pool.QueryRow(ctx, `SELECT id, user_id, label FROM api_keys WHERE id=$1 AND user_id=$2 AND status='valid'`, keyID, userID).Scan(&info.ID, &info.UserID, &info.Label)
+	err := k.Pool.QueryRow(ctx, `SELECT id, user_id, label, per_hour_limit, per_second_limit, burst FROM api_keys WHERE id=$1 AND user_id=$2 AND status='valid'`, keyID, userID).Scan(&info.ID, &info.UserID, &info.Label, &info.ConfiguredHourlyLimit, &info.PerSecondLimit, &info.Burst)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.KeyInfo{}, false, nil
 	}
@@ -45,7 +45,7 @@ func (k Keys) Active(ctx context.Context) ([]app.KeyInfo, error) {
 	if k.Pool == nil || ctx == nil {
 		return nil, errors.New("quota: key database and context are required")
 	}
-	rows, err := k.Pool.Query(ctx, `SELECT id, user_id, label FROM api_keys WHERE status='valid' ORDER BY id`)
+	rows, err := k.Pool.Query(ctx, `SELECT id, user_id, label, per_hour_limit, per_second_limit, burst FROM api_keys WHERE status='valid' ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("quota: list keys: %w", err)
 	}
@@ -53,7 +53,7 @@ func (k Keys) Active(ctx context.Context) ([]app.KeyInfo, error) {
 	var keys []app.KeyInfo
 	for rows.Next() {
 		var info app.KeyInfo
-		if err := rows.Scan(&info.ID, &info.UserID, &info.Label); err != nil {
+		if err := rows.Scan(&info.ID, &info.UserID, &info.Label, &info.ConfiguredHourlyLimit, &info.PerSecondLimit, &info.Burst); err != nil {
 			return nil, fmt.Errorf("quota: scan key: %w", err)
 		}
 		keys = append(keys, info)
