@@ -20,7 +20,7 @@ export interface CallFacetHour {
    */
   failures: number;
   /**
-   * Failed calls with Flickr code 1 or 2
+   * Failed calls with Flickr code 1 or 2, excluding getSizes code 2.
    * @minimum 0
    */
   not_found_calls: number;

@@ -125,9 +125,12 @@ func TestSizesRiverHandlerWithPostgresAndFakeFlickr(t *testing.T) {
 	// River's listener must outlive the operation deadline. Canceling its start
 	// context before Stop makes the notifier retry a canceled connection forever.
 	runCtx, cancelRun := context.WithCancel(context.Background())
-	if err := adapter.Start(runCtx); err != nil {
+	startupTimeout := time.AfterFunc(30*time.Second, cancelRun)
+	startErr := adapter.Start(runCtx)
+	startupTimeout.Stop()
+	if startErr != nil {
 		cancelRun()
-		t.Fatal(err)
+		t.Fatal(startErr)
 	}
 	t.Cleanup(func() {
 		stopCtx, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)

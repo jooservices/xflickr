@@ -1797,7 +1797,7 @@ export const GetAdminCallStatsResponse = zod.object({
       not_found_calls: zod
         .int()
         .min(getAdminCallStatsResponseFacetHoursItemNotFoundCallsMin)
-        .describe('Failed calls with Flickr code 1 or 2'),
+        .describe('Failed calls with Flickr code 1 or 2, excluding getSizes code 2.'),
       not_found_share: zod
         .number()
         .min(getAdminCallStatsResponseFacetHoursItemNotFoundShareMin)

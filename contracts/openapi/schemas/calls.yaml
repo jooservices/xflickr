@@ -50,7 +50,7 @@ CallFacetHour:
     facet: { type: string }
     calls: { type: integer, format: int64, minimum: 0, description: Actual Flickr calls; quota waits excluded. }
     failures: { type: integer, format: int64, minimum: 0, description: Failed or throttled Flickr calls. }
-    not_found_calls: { type: integer, format: int64, minimum: 0, description: Failed calls with Flickr code 1 or 2, excluding getSizes code 2. }
+    not_found_calls: { type: integer, format: int64, minimum: 0, description: "Failed calls with Flickr code 1 or 2, excluding getSizes code 2." }
     not_found_share: { type: number, minimum: 0, maximum: 1, description: Not-found calls divided by actual Flickr calls. }
 
 CallStats:
