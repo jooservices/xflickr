@@ -8,7 +8,8 @@ and does not start workers. It returns JSON with `work_items_cancelled`,
 eligible.
 
 The command cancels pending, ready and waiting work items whose person subject
-has a global `gone` marker. It also cancels queued `photo.sizes` and
+has a global `gone` marker, provided no matching River job is still running.
+It also cancels queued `photo.sizes` and
 `photo.facet` River jobs for tombstoned photos or photos owned by a gone
 person. It leaves running jobs to their existing worker-side suppression
 checks. Caller-specific restrictions are not treated as global absence: a
