@@ -6,6 +6,14 @@ export async function expectIssuesPage(page: Page): Promise<void> {
   await expect(page.getByTestId('admin-issues-page')).toBeVisible();
 }
 
+export async function expectFacetMetric(page: Page, facet: string): Promise<void> {
+  const row = page.getByRole('row', { name: new RegExp(facet) });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('50%');
+  await expect(row.locator('td').nth(2)).toHaveText('2');
+  await expect(row.locator('td').nth(3)).toHaveText('1');
+}
+
 export async function expectIncidentRow(page: Page, id: string, texts: string[]): Promise<void> {
   const row = page.getByTestId(`admin-issues-row-${id}`);
   for (const text of texts) await expect(row).toContainText(text);

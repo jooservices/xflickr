@@ -128,7 +128,12 @@ func (h QuotaHandler) GetAdminCallStats(ctx context.Context, request gen.GetAdmi
 	if err != nil {
 		return nil, err
 	}
-	response := gen.CallStats{Window: gen.CallStatsWindow(stats.Window)}
+	response := gen.CallStats{
+		Window:       gen.CallStatsWindow(stats.Window),
+		CallsPerHour: []gen.CallOutcomeHour{}, TopErrorCodes: []gen.CallErrorCode{},
+		LatencyByMethod: []gen.CallMethodLatency{}, RetriesByFacet: []gen.CallFacetRetries{},
+		FacetHours: []gen.CallFacetHour{}, CompletedPerHour: []gen.CallCompletedHour{},
+	}
 	for _, row := range stats.CallsPerHour {
 		response.CallsPerHour = append(response.CallsPerHour, gen.CallOutcomeHour{Hour: row.Hour, Outcome: gen.CallOutcomeHourOutcome(row.Outcome), Calls: row.Calls})
 	}
@@ -141,10 +146,26 @@ func (h QuotaHandler) GetAdminCallStats(ctx context.Context, request gen.GetAdmi
 	for _, row := range stats.RetriesByFacet {
 		response.RetriesByFacet = append(response.RetriesByFacet, gen.CallFacetRetries{Facet: row.Facet, Retries: row.Retries})
 	}
+	response.FacetHours = toCallFacetHours(stats.FacetHours)
 	for _, row := range stats.CompletedPerHour {
 		response.CompletedPerHour = append(response.CompletedPerHour, gen.CallCompletedHour{Hour: row.Hour, Photos: row.Photos, People: row.People})
 	}
 	return gen.GetAdminCallStats200JSONResponse(response), nil
+}
+
+func toCallFacetHours(rows []app.CallFacetHour) []gen.CallFacetHour {
+	out := make([]gen.CallFacetHour, 0, len(rows))
+	for _, row := range rows {
+		share := float32(0)
+		if row.Calls > 0 {
+			share = float32(row.NotFoundCalls) / float32(row.Calls)
+		}
+		out = append(out, gen.CallFacetHour{
+			Hour: row.Hour, Facet: row.Facet, Calls: row.Calls,
+			Failures: row.Failures, NotFoundCalls: row.NotFoundCalls, NotFoundShare: share,
+		})
+	}
+	return out
 }
 
 func (h QuotaHandler) actor(ctx context.Context) (int64, bool) {

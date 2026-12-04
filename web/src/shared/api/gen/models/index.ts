@@ -24,6 +24,7 @@ export * from './authenticationOptionsEnvelope';
 export * from './authRequest';
 export * from './callCompletedHour';
 export * from './callErrorCode';
+export * from './callFacetHour';
 export * from './callFacetRetries';
 export * from './callMethodLatency';
 export * from './callOutcomeHour';

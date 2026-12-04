@@ -1,5 +1,13 @@
 # Admin Metrics
 
+JOOXF-313 adds a read-only facet/hour table on this route using the existing
+`GET /admin/calls/stats` contract. It shows actual Flickr calls, failures and
+not-found share for 1h or 24h. Quota waits are excluded. Not-found means a
+failed call with Flickr code 1 or 2, except `flickr.photos.getSizes` code 2
+which is treated as a permission failure. This classification is a diagnostic
+proxy; Flickr code 1 can also represent a restricted photo. The seven chart
+panels and requested time-series API described below remain JOOXF-180 scope.
+
 View id admin-metrics. Route /admin/metrics. ADMIN role, dark control-room by
 default with the explicit light theme supported. Mockup:
 [admin-metrics.html](../mockups/admin-metrics.html). Build ticket JOOXF-180.

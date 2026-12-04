@@ -122,14 +122,28 @@ func TestSizesRiverHandlerWithPostgresAndFakeFlickr(t *testing.T) {
 	}, queue.Options{Queue: testQueue, MaxAttempts: 2, Backoff: 5 * time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
-	if err := adapter.Start(ctx); err != nil {
-		t.Fatal(err)
+	// River's listener must outlive the operation deadline. Canceling its start
+	// context before Stop makes the notifier retry a canceled connection forever.
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	startupTimeout := time.AfterFunc(30*time.Second, cancelRun)
+	startErr := adapter.Start(runCtx)
+	startupTimeout.Stop()
+	if startErr != nil {
+		cancelRun()
+		t.Fatal(startErr)
 	}
 	t.Cleanup(func() {
-		if err := adapter.Stop(context.Background()); err != nil {
+		stopCtx, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancelStop()
+		if err := adapter.Stop(stopCtx); err != nil {
 			t.Errorf("stop River adapter: %v", err)
 		}
-		<-adapter.Stopped()
+		select {
+		case <-adapter.Stopped():
+		case <-stopCtx.Done():
+			t.Errorf("River adapter did not stop: %v", stopCtx.Err())
+		}
+		cancelRun()
 	})
 	enqueuer := scheduleriver.PhotoEnqueuer{Pool: pool, Jobs: adapter, ReadyCap: 2, Options: queue.Options{Queue: testQueue, MaxAttempts: 2, Backoff: 5 * time.Millisecond}}
 	lane := scheduleapp.PhotoLane{Selector: catalogpostgres.PhotoLane{Pool: pool}, Keys: integrationPhotoKeys{}, Queue: enqueuer}

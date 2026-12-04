@@ -13,6 +13,7 @@ beforeEach(() => {
 /** Root test id of each admin page that has its own component; other ids render the placeholder. */
 const PAGE_TEST_ID: Record<string, string> = {
   issues: 'admin-issues-page',
+  metrics: 'admin-metrics-page',
   defaults: 'admin-defaults-page',
 };
 

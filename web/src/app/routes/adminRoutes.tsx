@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import type { RouteObject } from 'react-router';
 import { PlaceholderPage } from '../../pages';
 import { IssuesPage } from '../../pages/admin/issues';
+import { MetricsPage } from '../../pages/admin/metrics/MetricsPage';
 import { DefaultsPage } from '../../pages/admin/defaults/DefaultsPage';
 import { NodesPage } from '../../pages/admin/nodes/NodesPage';
 import { OverviewPage } from '../../pages/admin/overview/OverviewPage';
@@ -17,6 +18,7 @@ const adminPageTable: Record<string, () => ReactElement> = {
   nodes: () => <NodesPage />,
   quota: () => <QuotaPage />,
   issues: () => <IssuesPage />,
+  metrics: () => <MetricsPage />,
 };
 
 function adminElement(item: AdminNavItem): ReactElement {

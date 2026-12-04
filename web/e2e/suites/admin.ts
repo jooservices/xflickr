@@ -3,9 +3,11 @@ import { expect } from '@playwright/test';
 import { adminCredentials } from '../support/env';
 import {
   deleteIncident,
+  deleteFacetMetric,
   deletePlan,
   firstKey,
   insertIncident,
+  insertFacetMetric,
   insertPlan,
   relabelKey,
   setPlanContacts,
@@ -20,6 +22,7 @@ import {
   expectForbidden,
   expectIncidentRow,
   expectIssuesPage,
+  expectFacetMetric,
   expectKeyPlacement,
   expectNoEventsLink,
   expectNoSeriousAccessibilityViolations,
@@ -35,6 +38,21 @@ import { expectLayout } from '../steps/layout';
 import { expectNoErrorPage, monitor } from '../steps/monitor';
 import { openPage, setViewport } from '../steps/session';
 import { VIEWPORTS } from '../support/env';
+
+/** An admin sees recorded calls and the not-found share for a scoped facet. */
+export async function reviewFacetCallMetrics(page: Page): Promise<void> {
+  const facet = insertFacetMetric(Date.now().toString());
+  const watch = monitor(page);
+  try {
+    await openPage(page, '/admin/metrics');
+    await expectFacetMetric(page, facet);
+    await expectNoSeriousAccessibilityViolations(page);
+    watch.expectClean('/admin/metrics');
+  } finally {
+    watch.stop();
+    deleteFacetMetric(facet);
+  }
+}
 
 /** An admin sees only the safe fields of an open incident, on the screen and in the API. */
 export async function showSafeIncidentFields(page: Page): Promise<void> {

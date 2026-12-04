@@ -24,6 +24,20 @@ export function deleteIncident(incident: Incident): void {
   );
 }
 
+/** A private facet with two actual calls and one quota wait for metric verification. */
+export function insertFacetMetric(marker: string): string {
+  const facet = `e2e_metric_${marker}`;
+  worktreeSQL(`INSERT INTO api_call_log (called_at, at, method, facet, outcome, flickr_error_code)
+    VALUES (now(), now(), 'flickr.photos.getInfo', '${facet}', 'success', NULL),
+           (now(), now(), 'flickr.photos.getInfo', '${facet}', 'failure', 1),
+           (now(), now(), 'flickr.photos.getInfo', '${facet}', 'quota_wait', NULL);`);
+  return facet;
+}
+
+export function deleteFacetMetric(facet: string): void {
+  worktreeSQL(`DELETE FROM api_call_log WHERE facet='${facet}';`);
+}
+
 /** A person the crawl will find missing: an interest and an albums work item for an account that has none of it. */
 export function seedMissingPerson(nsid: string): void {
   worktreeSQL(`INSERT INTO crawl_interests(user_id,person_nsid,depth,via)

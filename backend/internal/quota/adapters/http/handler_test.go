@@ -241,6 +241,7 @@ func TestGetAdminCallStatsMapsAggregates(t *testing.T) {
 		TopErrorCodes:    []app.CallErrorCode{{Code: 105, Calls: 3}},
 		LatencyByMethod:  []app.CallMethodLatency{{Method: "flickr.photos.getSizes", P50MS: 12.5, P95MS: 98.75}},
 		RetriesByFacet:   []app.CallFacetRetries{{Facet: "photo_sizes", Retries: 2}},
+		FacetHours:       []app.CallFacetHour{{Hour: hour, Facet: "photo_sizes", Calls: 8, Failures: 4, NotFoundCalls: 2}},
 		CompletedPerHour: []app.CallCompletedHour{{Hour: hour, Photos: 9, People: 5}},
 	}}
 	request := gen.GetAdminCallStatsRequestObject{Params: gen.GetAdminCallStatsParams{Window: "24h"}}
@@ -256,6 +257,7 @@ func TestGetAdminCallStatsMapsAggregates(t *testing.T) {
 		len(got.TopErrorCodes) != 1 || got.TopErrorCodes[0] != (gen.CallErrorCode{Code: 105, Calls: 3}) ||
 		len(got.LatencyByMethod) != 1 || got.LatencyByMethod[0].P50Ms != 12.5 || got.LatencyByMethod[0].P95Ms != 98.75 ||
 		len(got.RetriesByFacet) != 1 || got.RetriesByFacet[0] != (gen.CallFacetRetries{Facet: "photo_sizes", Retries: 2}) ||
+		len(got.FacetHours) != 1 || got.FacetHours[0].Calls != 8 || got.FacetHours[0].NotFoundShare != 0.25 ||
 		len(got.CompletedPerHour) != 1 || got.CompletedPerHour[0].Photos != 9 || got.CompletedPerHour[0].People != 5 {
 		t.Fatalf("stats = %+v", got)
 	}

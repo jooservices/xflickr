@@ -37,6 +37,7 @@ components:
   quota-domain:     { in: internal/quota/domain/** }
   quota-app:        { in: internal/quota/app/** }
   quota-adapters:   { in: internal/quota/adapters/** }
+  quota-adapters-gen: { in: internal/quota/adapters/postgres/gen/** }
   catalog-domain:   { in: internal/catalog/domain/** }
   catalog-app:      { in: internal/catalog/app/** }
   catalog-adapters: { in: internal/catalog/adapters/** }
@@ -120,7 +121,7 @@ deps:
   quota-app:
     mayDependOn: [quota-domain]
   quota-adapters:
-    mayDependOn: [quota-domain, quota-app, platform, pkg]
+    mayDependOn: [quota-domain, quota-app, quota-adapters-gen, platform, pkg]
   catalog-app:
     mayDependOn: [catalog-domain, sharing-app, sharing-domain]
   catalog-adapters:

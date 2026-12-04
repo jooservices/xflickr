@@ -163,6 +163,34 @@ func TestCallLogPartitionsBatchAndRollupIntegration(t *testing.T) {
 	if !containsFacetRetries(afterStats.RetriesByFacet, facet, 3) {
 		t.Fatalf("retry stats do not exclude quota waits: %+v", afterStats.RetriesByFacet)
 	}
+	metricFacet := "metric_" + unique
+	metricCalls := []app.CallRecord{
+		{At: statsAt, KeyID: keyID, Method: "flickr.people.getInfo", Status: "ok", Outcome: "success", Facet: metricFacet},
+		{At: statsAt, KeyID: keyID, Method: "flickr.people.getInfo", Status: "fail", Outcome: "failure", Facet: metricFacet, FlickrErrorCode: int64Pointer(1)},
+		{At: statsAt, KeyID: keyID, Method: "flickr.photos.getSizes", Status: "fail", Outcome: "failure", Facet: metricFacet, FlickrErrorCode: int64Pointer(2)},
+		{At: statsAt, KeyID: keyID, Method: "flickr.photos.getInfo", Status: "fail", Outcome: "failure", Facet: metricFacet, FlickrErrorCode: int64Pointer(2)},
+		{At: statsAt, KeyID: keyID, Method: "flickr.people.getInfo", Status: "throttled", Outcome: "throttled", Facet: metricFacet},
+		{At: statsAt, KeyID: keyID, Method: "flickr.people.getInfo", Status: "quota_wait", Outcome: "quota_wait", Facet: metricFacet},
+	}
+	if err := quotaCalls.InsertCalls(ctx, metricCalls); err != nil {
+		t.Fatal(err)
+	}
+	metricStats, err := quotaCalls.Stats(ctx, "1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, row := range metricStats.FacetHours {
+		if row.Facet == metricFacet && row.Hour.Equal(statsHour) {
+			found = true
+			if row.Calls != 5 || row.Failures != 4 || row.NotFoundCalls != 2 {
+				t.Fatalf("facet metrics = %+v, want calls=5 failures=4 not_found=2", row)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("facet metrics missing %q in %+v", metricFacet, metricStats.FacetHours)
+	}
 	beforePhotos, beforePeople := statsCompletedAt(beforeStats, statsHour)
 	afterPhotos, afterPeople := statsCompletedAt(afterStats, statsHour)
 	if afterPhotos-beforePhotos != 1 || afterPeople-beforePeople != 1 {
