@@ -73,6 +73,8 @@ func runSubcommand(ctx context.Context, args []string, opts commandOptions) (int
 		return runObservationBackfill(ctx, args[1:], opts.stdout, opts.stderr, roles.BackfillObservations), true
 	case "repair-checkpoints":
 		return runCheckpointRepair(ctx, args[1:], opts.stdout, opts.stderr, roles.RepairZeroCheckpoints), true
+	case "cleanup-entity-work":
+		return runEntityCleanup(ctx, args[1:], opts.stdout, opts.stderr, roles.CleanupEntityWork), true
 	case "migrate":
 		return runMigrate(ctx, args[1:], opts.stdout, opts.stderr, opts.runMigrations), true
 	case "requeue":

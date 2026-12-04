@@ -18,6 +18,8 @@ func TestTransitionTable(t *testing.T) {
 		{StateWaiting, StateReady, true},
 		{StateDone, StatePending, true},
 		{StateFailed, StateRunning, true},
+		{StateCancelled, StatePending, true},
+		{StatePending, StateCancelled, true},
 		{State("unknown"), StateReady, true},
 		{StatePending, State("unknown"), true},
 	}
