@@ -14,6 +14,10 @@ It also cancels queued `photo.sizes` and
 person. It leaves running jobs to their existing worker-side suppression
 checks. Caller-specific restrictions are not treated as global absence: a
 different key or a later recheck may be allowed.
+When a queued `photo.sizes` job is cancelled, the same transaction publishes
+an unavailable-sizes event. The media consumer uses it to settle downloads
+waiting for that photo; the consumer must be running for the download status
+to advance.
 Failed work items are outside this one-time pending-work cleanup; a later
 requeue still passes through the normal suppression check.
 

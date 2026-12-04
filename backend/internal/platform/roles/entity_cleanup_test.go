@@ -2,9 +2,12 @@ package roles
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jooservices/xflickr/internal/platform/config"
@@ -24,6 +27,34 @@ func TestConfiguredEntityCleanupRejectsBadDatabase(t *testing.T) {
 	t.Cleanup(func() { openRoleDatabase = previous })
 	if _, err := CleanupEntityWork(t.Context(), 1); err == nil {
 		t.Fatal("database open error ignored")
+	}
+}
+
+type cleanupEventTx struct {
+	pgx.Tx
+	args []any
+}
+
+func (tx *cleanupEventTx) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
+	tx.args = args
+	return pgconn.NewCommandTag("INSERT 0 1"), nil
+}
+
+func TestPublishUnavailableSizesSettlesAllWaitingDownloadUsers(t *testing.T) {
+	tx := &cleanupEventTx{}
+	if err := publishUnavailableSizes(t.Context(), tx, 42); err != nil {
+		t.Fatal(err)
+	}
+	if len(tx.args) != 3 || tx.args[0] != "photo.sizes_resolved" || tx.args[1] != "42" {
+		t.Fatalf("event args=%v", tx.args)
+	}
+	var payload struct {
+		PhotoID int64  `json:"photo_id"`
+		UserID  int64  `json:"user_id"`
+		Status  string `json:"status"`
+	}
+	if err := json.Unmarshal(tx.args[2].([]byte), &payload); err != nil || payload.PhotoID != 42 || payload.UserID != 0 || payload.Status != "unavailable" {
+		t.Fatalf("payload=%+v err=%v", payload, err)
 	}
 }
 

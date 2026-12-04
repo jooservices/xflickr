@@ -30,6 +30,7 @@ func (p *cleanupFakePool) Begin(context.Context) (pgx.Tx, error) {
 type cleanupFakeTx struct {
 	pgx.Tx
 	ids       []int64
+	photoKind string
 	queryErr  error
 	scanErr   error
 	rowsErr   error
@@ -47,11 +48,11 @@ func (tx *cleanupFakeTx) Exec(_ context.Context, _ string, _ ...any) (pgconn.Com
 	return pgconn.NewCommandTag("UPDATE 2"), nil
 }
 
-func (tx *cleanupFakeTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+func (tx *cleanupFakeTx) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
 	if tx.queryErr != nil {
 		return nil, tx.queryErr
 	}
-	return &cleanupFakeRows{ids: tx.ids, scanErr: tx.scanErr, rowsErr: tx.rowsErr}, nil
+	return &cleanupFakeRows{ids: tx.ids, photo: strings.Contains(sql, "FROM river_job AS j"), photoKind: tx.photoKind, scanErr: tx.scanErr, rowsErr: tx.rowsErr}, nil
 }
 
 func (tx *cleanupFakeTx) Commit(context.Context) error {
@@ -63,10 +64,12 @@ func (tx *cleanupFakeTx) Rollback(context.Context) error { return nil }
 
 type cleanupFakeRows struct {
 	pgx.Rows
-	ids     []int64
-	index   int
-	scanErr error
-	rowsErr error
+	ids       []int64
+	index     int
+	photo     bool
+	photoKind string
+	scanErr   error
+	rowsErr   error
 }
 
 func (rows *cleanupFakeRows) Next() bool {
@@ -82,36 +85,58 @@ func (rows *cleanupFakeRows) Scan(dest ...any) error {
 		return rows.scanErr
 	}
 	*dest[0].(*int64) = rows.ids[rows.index-1]
+	if rows.photo {
+		kind := rows.photoKind
+		if kind == "" {
+			kind = "photo.sizes"
+		}
+		*dest[1].(*string) = kind
+		*dest[2].(*int64) = rows.ids[rows.index-1]
+	}
 	return nil
 }
 
 func (rows *cleanupFakeRows) Err() error { return rows.rowsErr }
 func (rows *cleanupFakeRows) Close()     {}
 
+func cleanupNoopPublisher(context.Context, pgx.Tx, int64) error { return nil }
+
 func TestCleanupEntityWorkPoolReportsActualCommittedCounts(t *testing.T) {
 	pool := &cleanupFakePool{txs: []*cleanupFakeTx{
 		{ids: []int64{10, 11}}, {}, {ids: []int64{20}}, {},
 	}}
-	report, err := CleanupEntityWorkPool(t.Context(), pool, 2)
+	published := 0
+	report, err := CleanupEntityWorkPool(t.Context(), pool, 2, func(context.Context, pgx.Tx, int64) error {
+		published++
+		return nil
+	})
 	if err != nil || report.WorkItems != 2 || report.RiverJobs != 4 || report.PhotoJobs != 2 || report.Batches != 2 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
-	if len(pool.txs) != 0 {
-		t.Fatalf("unused transactions=%d", len(pool.txs))
+	if len(pool.txs) != 0 || published != 1 {
+		t.Fatalf("unused transactions=%d published=%d", len(pool.txs), published)
+	}
+}
+
+func TestCleanupPhotoFacetDoesNotPublishSizesOutcome(t *testing.T) {
+	tx := &cleanupFakeTx{ids: []int64{42}, photoKind: "photo.facet"}
+	last, count, err := cleanupPhotoBatch(t.Context(), &cleanupFakePool{txs: []*cleanupFakeTx{tx}}, 0, 1, cleanupNoopPublisher)
+	if err != nil || last != 42 || count != 2 || tx.execCount != 2 {
+		t.Fatalf("last=%d count=%d exec=%d err=%v", last, count, tx.execCount, err)
 	}
 }
 
 func TestCleanupEntityWorkPoolPreservesPartialCounts(t *testing.T) {
 	t.Run("person error", func(t *testing.T) {
 		pool := &cleanupFakePool{txs: []*cleanupFakeTx{{ids: []int64{10}}, {queryErr: errors.New("query failed")}}}
-		report, err := CleanupEntityWorkPool(t.Context(), pool, 1)
+		report, err := CleanupEntityWorkPool(t.Context(), pool, 1, cleanupNoopPublisher)
 		if err == nil || !strings.Contains(err.Error(), "after id 10") || report.WorkItems != 2 || report.Batches != 1 {
 			t.Fatalf("report=%+v err=%v", report, err)
 		}
 	})
 	t.Run("photo error", func(t *testing.T) {
 		pool := &cleanupFakePool{txs: []*cleanupFakeTx{{}, {ids: []int64{20}}, {queryErr: errors.New("query failed")}}}
-		report, err := CleanupEntityWorkPool(t.Context(), pool, 1)
+		report, err := CleanupEntityWorkPool(t.Context(), pool, 1, cleanupNoopPublisher)
 		if err == nil || !strings.Contains(err.Error(), "after id 20") || report.PhotoJobs != 2 || report.Batches != 1 {
 			t.Fatalf("report=%+v err=%v", report, err)
 		}
@@ -124,9 +149,12 @@ func TestCleanupEntityWorkPoolRejectsInvalidInput(t *testing.T) {
 		pool cleanupBeginner
 		size int
 	}{{nil, &cleanupFakePool{}, 1}, {t.Context(), nil, 1}, {t.Context(), &cleanupFakePool{}, 0}, {t.Context(), &cleanupFakePool{}, 501}} {
-		if _, err := CleanupEntityWorkPool(tc.ctx, tc.pool, tc.size); err == nil {
+		if _, err := CleanupEntityWorkPool(tc.ctx, tc.pool, tc.size, cleanupNoopPublisher); err == nil {
 			t.Fatalf("accepted invalid input %+v", tc)
 		}
+	}
+	if _, err := CleanupEntityWorkPool(t.Context(), &cleanupFakePool{}, 1, nil); err == nil {
+		t.Fatal("accepted missing sizes publisher")
 	}
 }
 
@@ -163,7 +191,7 @@ func TestCleanupBatchesRollbackOnDatabaseErrors(t *testing.T) {
 			}
 			var err error
 			if tc.photo {
-				_, _, err = cleanupPhotoBatch(t.Context(), pool, 0, 1)
+				_, _, err = cleanupPhotoBatch(t.Context(), pool, 0, 1, cleanupNoopPublisher)
 			} else {
 				_, _, _, err = cleanupPersonBatch(t.Context(), pool, 0, 1)
 			}
@@ -171,5 +199,16 @@ func TestCleanupBatchesRollbackOnDatabaseErrors(t *testing.T) {
 				t.Fatal("database error was ignored")
 			}
 		})
+	}
+}
+
+func TestCleanupPhotoBatchRollsBackWhenSizesNotificationFails(t *testing.T) {
+	tx := &cleanupFakeTx{ids: []int64{9}}
+	pool := &cleanupFakePool{txs: []*cleanupFakeTx{tx}}
+	_, _, err := cleanupPhotoBatch(t.Context(), pool, 0, 1, func(context.Context, pgx.Tx, int64) error {
+		return errors.New("publish failed")
+	})
+	if err == nil || tx.committed {
+		t.Fatalf("notification failure err=%v committed=%t", err, tx.committed)
 	}
 }

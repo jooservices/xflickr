@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestCleanupEntityWorkCancelsOnlyProvenGoneQueuedWork(t *testing.T) {
@@ -71,7 +73,12 @@ func TestCleanupEntityWorkCancelsOnlyProvenGoneQueuedWork(t *testing.T) {
 	normalPhotoJob := insertJob("photo.sizes", "available", fmt.Sprintf(`{"args":{"photo_id":%d}}`, photoBase+2))
 	runningPhotoJob := insertJob("photo.sizes", "running", fmt.Sprintf(`{"args":{"photo_id":%d}}`, photoBase))
 
-	report, err := CleanupEntityWorkPool(ctx, pool, 1)
+	publish := func(ctx context.Context, tx pgx.Tx, photoID int64) error {
+		_, err := tx.Exec(ctx, `INSERT INTO outbox_events(topic,key,payload)
+			VALUES('photo.sizes_resolved',$1,jsonb_build_object('photo_id',$2::bigint,'status','unavailable'))`, fmt.Sprint(photoID), photoID)
+		return err
+	}
+	report, err := CleanupEntityWorkPool(ctx, pool, 1, publish)
 	if err != nil || report.WorkItems != 2 || report.RiverJobs != 3 || report.PhotoJobs != 2 || report.Batches < 3 {
 		t.Fatalf("cleanup report = %+v, %v", report, err)
 	}
@@ -97,7 +104,12 @@ func TestCleanupEntityWorkCancelsOnlyProvenGoneQueuedWork(t *testing.T) {
 			t.Fatalf("job %d = %s, %v; want %s", id, state, err, want)
 		}
 	}
-	again, err := CleanupEntityWorkPool(ctx, pool, 1)
+	var eventCount int64
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events
+		WHERE topic='photo.sizes_resolved' AND key=$1 AND payload->>'status'='unavailable'`, fmt.Sprint(photoBase)).Scan(&eventCount); err != nil || eventCount != 1 {
+		t.Fatalf("sizes continuation events=%d err=%v", eventCount, err)
+	}
+	again, err := CleanupEntityWorkPool(ctx, pool, 1, publish)
 	if err != nil || again.WorkItems != 0 || again.RiverJobs != 0 || again.PhotoJobs != 0 {
 		t.Fatalf("repeat cleanup = %+v, %v", again, err)
 	}
@@ -105,7 +117,7 @@ func TestCleanupEntityWorkCancelsOnlyProvenGoneQueuedWork(t *testing.T) {
 
 func TestCleanupEntityWorkRejectsInvalidInputs(t *testing.T) {
 	for _, size := range []int{0, 501} {
-		if _, err := CleanupEntityWorkPool(context.Background(), nil, size); err == nil {
+		if _, err := CleanupEntityWorkPool(context.Background(), nil, size, cleanupNoopPublisher); err == nil {
 			t.Fatalf("accepted nil pool and batch size %d", size)
 		}
 	}
