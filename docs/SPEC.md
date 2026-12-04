@@ -219,6 +219,12 @@ guide feature implementation; operational environment rules live in
   or group missing by its addressed ID. Skip gone subjects in scheduling,
   change checks, reconciliation and workers. Photo deletion remains governed by
   reconciliation tombstones.
+- A one-time maintenance command cancels queued work items for globally gone
+  people and queued photo jobs for tombstoned photos or photos owned by gone
+  people. It reports actual cancellations, leaves running jobs to worker-side
+  suppression, and can be run again without repeating cancellations. Cancelling
+  a queued photo sizes job also emits an unavailable-sizes event so waiting
+  downloads can settle.
 - Permission failures restrict only the addressed facet and caller. Photo
   not-found failures also restrict the facet. Photo restrictions reopen only
   on version or visibility changes; person restrictions reopen after the

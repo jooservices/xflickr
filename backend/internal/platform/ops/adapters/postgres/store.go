@@ -336,7 +336,7 @@ func (s Store) counts(ctx context.Context, q Querier, snap *ops.Snapshot) (ops.C
 
 // Known states always appear in the report, with 0 when no row has them.
 var (
-	workItemStates = []string{"pending", "ready", "running", "waiting", "done", "failed"}
+	workItemStates = []string{"pending", "ready", "running", "waiting", "done", "failed", "cancelled"}
 	riverStates    = []string{"available", "cancelled", "completed", "discarded", "pending", "retryable", "running", "scheduled"}
 )
 

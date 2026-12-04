@@ -6,12 +6,13 @@ import "fmt"
 type State string
 
 const (
-	StatePending State = "pending"
-	StateReady   State = "ready"
-	StateRunning State = "running"
-	StateWaiting State = "waiting"
-	StateDone    State = "done"
-	StateFailed  State = "failed"
+	StatePending   State = "pending"
+	StateReady     State = "ready"
+	StateRunning   State = "running"
+	StateWaiting   State = "waiting"
+	StateDone      State = "done"
+	StateFailed    State = "failed"
+	StateCancelled State = "cancelled"
 )
 
 // Transition validates an ordinary lifecycle transition. Page advancement is
@@ -35,7 +36,7 @@ func Transition(from, to State) error {
 
 func knownState(state State) bool {
 	switch state {
-	case StatePending, StateReady, StateRunning, StateWaiting, StateDone, StateFailed:
+	case StatePending, StateReady, StateRunning, StateWaiting, StateDone, StateFailed, StateCancelled:
 		return true
 	default:
 		return false
