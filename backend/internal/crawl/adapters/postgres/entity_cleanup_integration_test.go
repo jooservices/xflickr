@@ -3,14 +3,32 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/jooservices/xflickr/internal/platform/config"
+	"github.com/jooservices/xflickr/internal/platform/db/dbtest"
 )
 
 func TestCleanupEntityWorkCancelsOnlyProvenGoneQueuedWork(t *testing.T) {
-	pool := openEngineTestPool(t)
+	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
+		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use this worktree's configured PostgreSQL database")
+	}
+	_, source, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate integration test source")
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../../../"))
+	dbConfig, err := config.LoadDatabaseWithDotEnv(filepath.Join(root, ".env"))
+	if err != nil {
+		t.Fatalf("load worktree database configuration: %v", err)
+	}
+	pool := dbtest.Open(t, dbtest.IsolatedSchema(t, dbConfig))
 	ctx := t.Context()
 	userID := insertInterestTestUser(t, ctx, pool)
 	suffix := fmt.Sprint(time.Now().UnixNano())

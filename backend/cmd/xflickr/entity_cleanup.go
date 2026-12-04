@@ -24,12 +24,14 @@ func runEntityCleanup(ctx context.Context, args []string, stdout, stderr io.Writ
 		return 2
 	}
 	report, err := run(ctx, *batchSize)
-	if encodeErr := json.NewEncoder(stdout).Encode(report); encodeErr != nil {
+	encodeErr := json.NewEncoder(stdout).Encode(report)
+	if encodeErr != nil {
 		fmt.Fprintln(stderr, encodeErr)
-		return 1
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+	}
+	if encodeErr != nil || err != nil {
 		return 1
 	}
 	return 0

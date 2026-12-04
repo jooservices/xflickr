@@ -59,3 +59,13 @@ func TestRunEntityCleanupReportsOutputFailure(t *testing.T) {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
 }
+
+func TestRunEntityCleanupReportsRunnerAndOutputFailures(t *testing.T) {
+	var stderr bytes.Buffer
+	run := func(context.Context, int) (roles.EntityCleanupReport, error) {
+		return roles.EntityCleanupReport{WorkItems: 2}, errors.New("cleanup unavailable")
+	}
+	if code := runEntityCleanup(t.Context(), nil, cleanupFailWriter{}, &stderr, run); code != 1 || !strings.Contains(stderr.String(), "output unavailable") || !strings.Contains(stderr.String(), "cleanup unavailable") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
