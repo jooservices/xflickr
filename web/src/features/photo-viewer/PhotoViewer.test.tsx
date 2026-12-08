@@ -137,7 +137,7 @@ describe('PhotoViewer', () => {
     expect(await screen.findByRole('img', { name: 'Photo 101' })).toHaveAttribute('src', PHOTO_URL);
   });
 
-  it('requests only the selected photo once and uses its first valid photo URL', async () => {
+  it('requests only the selected photo once and uses its largest valid photo URL', async () => {
     const requested: string[] = [];
     server.use(
       http.get('*/photos/:id', ({ params }) => {
@@ -157,7 +157,10 @@ describe('PhotoViewer', () => {
     );
     openViewer();
 
-    expect(await screen.findByRole('img', { name: 'Aurora' })).toHaveAttribute('src', PHOTO_URL);
+    expect(await screen.findByRole('img', { name: 'Aurora' })).toHaveAttribute(
+      'src',
+      'https://images.example.test/original.jpg',
+    );
     expect(screen.getByRole('heading', { name: 'Aurora' })).toBeInTheDocument();
     expect(requested).toEqual(['101']);
     expect(screen.getByTestId('lightbox-position')).toHaveTextContent('Photo 1 of 2');

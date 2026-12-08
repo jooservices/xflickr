@@ -36,8 +36,9 @@ COALESCE((
       AND pas.photo_visibility=photos.visibility AND pas.sizes_status='confirmed'
       AND fa.user_id=$1 AND fa.status='ok'
     ORDER BY pas.sizes_checked_at DESC, pas.account_id LIMIT 1
-), CASE WHEN photos.server='65535' OR photos.visibility<>'public' THEN '[]'::jsonb ELSE photos.sizes END),
-CASE WHEN EXISTS (SELECT 1 FROM photo_enrichments e WHERE e.photo_id=photos.id AND e.kind='caption') THEN 'ready' ELSE 'none' END`
+), photos.sizes),
+CASE WHEN EXISTS (SELECT 1 FROM photo_enrichments e WHERE e.photo_id=photos.id AND e.kind='caption') THEN 'ready' ELSE 'none' END,
+COALESCE(photos.server,''), COALESCE(photos.secret,'')`
 )
 
 type rowScanner interface{ Scan(...any) error }
@@ -64,7 +65,7 @@ func scanPhoto(row rowScanner) (app.Photo, error) {
 	var sizes []byte
 	err := row.Scan(&photo.ID, &photo.OwnerNSID, &photo.Title, &photo.Description,
 		&tags, &takenAt, &uploadedAt, &photo.LastUpdate, &photo.Visibility,
-		&photo.SizesStatus, &sizes, &photo.AIStatus)
+		&photo.SizesStatus, &sizes, &photo.AIStatus, &photo.Server, &photo.Secret)
 	if err != nil {
 		return app.Photo{}, err
 	}
@@ -84,7 +85,7 @@ func scanPhoto(row rowScanner) (app.Photo, error) {
 	if uploadedAt.Valid {
 		photo.UploadedAt = &uploadedAt.Time
 	}
-	return photo, nil
+	return app.WithImage(photo), nil
 }
 
 func (r *Repository) ListPeople(ctx context.Context, userID int64, predicate sharingapp.SQLPredicate, cursor *app.PersonCursor, limit int) (app.PeoplePage, error) {
@@ -744,7 +745,7 @@ func scanPhotoWithPosition(row rowScanner) (app.Photo, int, error) {
 	var position int
 	err := row.Scan(&photo.ID, &photo.OwnerNSID, &photo.Title, &photo.Description,
 		&tags, &takenAt, &uploadedAt, &photo.LastUpdate, &photo.Visibility,
-		&photo.SizesStatus, &sizes, &photo.AIStatus, &position)
+		&photo.SizesStatus, &sizes, &photo.AIStatus, &photo.Server, &photo.Secret, &position)
 	if err != nil {
 		return app.Photo{}, 0, err
 	}
@@ -764,5 +765,5 @@ func scanPhotoWithPosition(row rowScanner) (app.Photo, int, error) {
 	if uploadedAt.Valid {
 		photo.UploadedAt = &uploadedAt.Time
 	}
-	return photo, position, nil
+	return app.WithImage(photo), position, nil
 }

@@ -4,7 +4,8 @@ import type { JSX } from 'react';
 import type { TouchEvent } from 'react';
 import { Link } from 'react-router';
 import { getPhoto } from '../../shared/api/gen/catalog/catalog';
-import type { CatalogPhoto } from '../../shared/api/gen/models';
+import { photoUrl } from './photoUrl';
+
 import { FOCUSABLE_SELECTOR, Icon, useFocusTrap, useI18n } from '../../shared';
 import styles from './PhotoViewer.module.css';
 
@@ -52,23 +53,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
   );
-}
-
-function photoUrl(photo: CatalogPhoto | null): string | null {
-  if (!photo) return null;
-
-  const confirmed = photo.sizes_status === 'confirmed';
-  const size = photo.sizes.find((candidate) => {
-    const url = confirmed ? candidate.source : candidate.url;
-    return (
-      typeof url === 'string' &&
-      url.trim() !== '' &&
-      (candidate.media === undefined || candidate.media === 'photo')
-    );
-  });
-
-  if (!size) return null;
-  return confirmed ? (size.source ?? null) : (size.url ?? null);
 }
 
 /** Shows one photo detail at a time over the invoking gallery. */

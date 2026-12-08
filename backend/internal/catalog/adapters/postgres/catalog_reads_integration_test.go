@@ -549,6 +549,80 @@ func TestRestrictedSizesAreVisibleOnlyToTheOwningUser(t *testing.T) {
 	}
 }
 
+// Every photo record carries the id, server and secret that Flickr builds an
+// image address from, so a photo the viewer may see always has an image link:
+// stored listing sizes when there are some, the link built from the record
+// otherwise, whatever the listing server or the visibility.
+func TestEveryReadablePhotoHasAnImageLink(t *testing.T) {
+	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
+		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use this worktree's isolated PostgreSQL database")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	pool := dbtest.Open(t, loadCatalogDatabase(t))
+	repository, err := postgres.New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := app.ReadService{Repository: repository}
+	suffix := fmt.Sprintf("image-link-%d", time.Now().UnixNano())
+	owner := suffix + "-owner"
+	var userID, keyID, accountID int64
+	base := time.Now().UnixNano()
+	stored, empty, friends := base, base+1, base+2
+	t.Cleanup(func() {
+		for _, step := range []struct {
+			query string
+			arg   any
+		}{
+			{`DELETE FROM photos WHERE id=ANY($1)`, []int64{stored, empty, friends}},
+			{`DELETE FROM people WHERE nsid=$1`, owner},
+			{`DELETE FROM users WHERE id=$1`, userID},
+		} {
+			if _, err := pool.Exec(context.Background(), step.query, step.arg); err != nil {
+				t.Errorf("cleanup %q: %v", step.query, err)
+			}
+		}
+	})
+	if err := pool.QueryRow(ctx, `INSERT INTO users(email,password_hash,role) VALUES($1,'integration','user') RETURNING id`, suffix+"@example.invalid").Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO api_keys(user_id,label,key_public,secret_sealed,per_hour_limit,per_second_limit,burst) VALUES($1,'sizes',$2,'{}',1000,10,20) RETURNING id`, userID, suffix).Scan(&keyID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO flickr_accounts(user_id,key_id,nsid,username,token_sealed,secret_sealed,status) VALUES($1,$2,$3,'owner','{}','{}','ok') RETURNING id`, userID, keyID, owner).Scan(&accountID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO people(nsid,username) VALUES($1,$1)`, owner); err != nil {
+		t.Fatal(err)
+	}
+	listing := `[{"label":"Medium 500","source":"url_m","url":"https://live.staticflickr.com/65535/stored_abc_m.jpg"}]`
+	for _, photo := range []struct {
+		id         int64
+		visibility string
+		sizes      string
+	}{{stored, "public", listing}, {empty, "public", "[]"}, {friends, "friends", "[]"}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO photos(id,owner_nsid,server,secret,last_update,visibility,sizes,sizes_status,raw,content_hash)
+			VALUES($1,$2,'65535','sec123',now(),$3,$4::jsonb,'provisional','{}',decode(repeat('ab',32),'hex'))`, photo.id, owner, photo.visibility, photo.sizes); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO observations(user_id,flickr_account_id,record_kind,record_id) VALUES($1,$2,'photo',$3)`, userID, accountID, fmt.Sprint(photo.id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := reads.GetPhoto(ctx, userID, stored)
+	if err != nil || len(got.Sizes) != 1 || got.Sizes[0].URL != "https://live.staticflickr.com/65535/stored_abc_m.jpg" {
+		t.Fatalf("photo with stored sizes = %+v, err = %v; want only its stored size", got.Sizes, err)
+	}
+	for _, id := range []int64{empty, friends} {
+		got, err := reads.GetPhoto(ctx, userID, id)
+		want := fmt.Sprintf("https://live.staticflickr.com/65535/%d_sec123_z.jpg", id)
+		if err != nil || len(got.Sizes) != 1 || got.Sizes[0].URL != want {
+			t.Fatalf("photo %d without stored sizes = %+v, err = %v; want the link built from the record %s", id, got.Sizes, err, want)
+		}
+	}
+}
+
 func TestCatalogReadVisibilityPlanAvoidsSequentialScans(t *testing.T) {
 	if os.Getenv("XFLICKR_INTEGRATION_TEST") != "1" {
 		t.Skip("set XFLICKR_INTEGRATION_TEST=1 to use this worktree's isolated PostgreSQL database")

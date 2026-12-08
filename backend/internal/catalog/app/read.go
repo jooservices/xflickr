@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -78,6 +79,8 @@ type Photo struct {
 	SizesStatus string
 	Sizes       []Size
 	AIStatus    string
+	Server      string
+	Secret      string
 }
 
 type Favorite struct {
@@ -453,4 +456,25 @@ func validateCursor(cursor any) error {
 		return ErrInvalidCursor
 	}
 	return nil
+}
+
+// generatedImageLabel names the one size built from the record itself.
+const generatedImageLabel = "Medium 640"
+
+// WithImage makes sure a photo has an image link. Flickr builds every image
+// address from the photo id, its server and its secret, so a record always
+// carries enough to show a picture. When no stored size has a link, a 640 pixel
+// link built from the record is added; stored sizes are never replaced.
+func WithImage(photo Photo) Photo {
+	for _, size := range photo.Sizes {
+		if size.URL != "" || size.Source != "" {
+			return photo
+		}
+	}
+	if photo.ID <= 0 || photo.Server == "" || photo.Secret == "" {
+		return photo
+	}
+	link := fmt.Sprintf("https://live.staticflickr.com/%s/%d_%s_z.jpg", photo.Server, photo.ID, photo.Secret)
+	photo.Sizes = append(append([]Size(nil), photo.Sizes...), Size{Label: generatedImageLabel, Source: link, URL: link})
+	return photo
 }
