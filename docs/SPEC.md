@@ -163,8 +163,9 @@ guide feature implementation; operational environment rules live in
 - Confirm photo sizes only on demand through the existing download/sync flow
   or for starred or actively selected contacts. Classify listing server `65535`
   as restricted without an anonymous Flickr call or a photo tombstone; the
-  listing sizes of such a public photo are still returned for display, because
-  server `65535` is also the server of recent photos. Confirm
+  image of every photo is shown from its record: the stored listing sizes, or
+  the link built from the photo id, server and secret when none is stored.
+  Sizes are needed only to download or fetch the original. Confirm
   other eligible photo sizes with `flickr.photos.getSizes` and record the check
   time. Reuse a confirmed global result only while the photo version, server,
   and public visibility still match. Scope anonymous failures to the requesting
