@@ -54,6 +54,8 @@ type provisionalSize struct {
 	Label  string `json:"label"`
 	Source string `json:"source"`
 	URL    string `json:"url"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
 }
 
 var urlExtras = []struct{ field, label string }{
@@ -196,10 +198,32 @@ func extractSizes(raw []byte) []provisionalSize {
 	for _, extra := range urlExtras {
 		var url string
 		if json.Unmarshal(fields[extra.field], &url) == nil && url != "" {
-			sizes = append(sizes, provisionalSize{Label: extra.label, Source: extra.field, URL: url})
+			suffix := strings.TrimPrefix(extra.field, "url_")
+			sizes = append(sizes, provisionalSize{
+				Label: extra.label, Source: extra.field, URL: url,
+				Width: positiveInt(fields["width_"+suffix]), Height: positiveInt(fields["height_"+suffix]),
+			})
 		}
 	}
 	return sizes
+}
+
+// positiveInt reads a dimension that Flickr sends as a number or a numeric
+// string; anything else, or a value that is not positive, is 0 (unknown).
+func positiveInt(raw json.RawMessage) int {
+	var number json.Number
+	if json.Unmarshal(raw, &number) != nil {
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			return 0
+		}
+		number = json.Number(text)
+	}
+	value, err := number.Int64()
+	if err != nil || value <= 0 {
+		return 0
+	}
+	return int(value)
 }
 
 func unixTime(value int64) *time.Time {
