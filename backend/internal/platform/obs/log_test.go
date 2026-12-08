@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -98,3 +99,31 @@ func (h testSlogHandler) Enabled(context.Context, slog.Level) bool  { return h.e
 func (h testSlogHandler) Handle(context.Context, slog.Record) error { return h.err }
 func (h testSlogHandler) WithAttrs([]slog.Attr) slog.Handler        { return h }
 func (h testSlogHandler) WithGroup(string) slog.Handler             { return h }
+
+func TestRedactAnyKeepsTheMessageOfAnError(t *testing.T) {
+	wrapped := fmt.Errorf("retention: %w", errors.New("partition is locked"))
+	if got := redactAny(wrapped); got != "retention: partition is locked" {
+		t.Fatalf("redactAny(error) = %#v, want the full wrapped message", got)
+	}
+	joined := errors.Join(errors.New("first"), errors.New("second"))
+	if got := redactAny(joined); got != "first\nsecond" {
+		t.Fatalf("redactAny(joined error) = %#v", got)
+	}
+	nested := redactAny(map[string]any{"cause": errors.New("boom"), "list": []any{errors.New("again")}}).(map[string]any)
+	if nested["cause"] != "boom" || nested["list"].([]any)[0] != "again" {
+		t.Fatalf("errors nested in a value lost their message: %#v", nested)
+	}
+}
+
+func TestHandlerLogsAnErrorAttributeAsItsMessage(t *testing.T) {
+	var out bytes.Buffer
+	logger := slog.New(contextHandler{next: slog.NewJSONHandler(&out, nil)})
+	logger.Error("maintenance failed", "error", errors.New("boom"), "api_secret", "hidden")
+	var record map[string]any
+	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
+		t.Fatalf("decode log record %q: %v", out.String(), err)
+	}
+	if record["error"] != "boom" || record["api_secret"] != "[REDACTED]" {
+		t.Fatalf("record = %v, want error boom and the secret redacted", record)
+	}
+}
