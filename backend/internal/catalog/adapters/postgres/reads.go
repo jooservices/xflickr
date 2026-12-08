@@ -36,7 +36,7 @@ COALESCE((
       AND pas.photo_visibility=photos.visibility AND pas.sizes_status='confirmed'
       AND fa.user_id=$1 AND fa.status='ok'
     ORDER BY pas.sizes_checked_at DESC, pas.account_id LIMIT 1
-), CASE WHEN photos.server='65535' OR photos.visibility<>'public' THEN '[]'::jsonb ELSE photos.sizes END),
+), CASE WHEN photos.visibility<>'public' THEN '[]'::jsonb ELSE photos.sizes END),
 CASE WHEN EXISTS (SELECT 1 FROM photo_enrichments e WHERE e.photo_id=photos.id AND e.kind='caption') THEN 'ready' ELSE 'none' END`
 )
 
