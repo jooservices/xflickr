@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 )
 
 // NewHandler creates a JSON slog handler that also forwards records to the
@@ -159,42 +160,75 @@ func redactAnyDepth(value any, depth int) any {
 	}
 	switch typed := value.(type) {
 	case map[string]any:
-		copyOfMap := make(map[string]any, len(typed))
-		for key, nested := range typed {
-			if isSensitiveKey(key) {
-				copyOfMap[key] = "[REDACTED]"
-			} else {
-				copyOfMap[key] = redactAnyDepth(nested, depth+1)
-			}
-		}
-		return copyOfMap
+		return redactMapValues(typed, depth)
 	case map[string]string:
-		copyOfMap := make(map[string]string, len(typed))
-		for key, nested := range typed {
-			if isSensitiveKey(key) {
-				copyOfMap[key] = "[REDACTED]"
-			} else {
-				copyOfMap[key] = nested
-			}
-		}
-		return copyOfMap
+		return redactStringMap(typed)
 	case []any:
-		copyOfSlice := make([]any, len(typed))
-		for i, nested := range typed {
-			copyOfSlice[i] = redactAnyDepth(nested, depth+1)
-		}
-		return copyOfSlice
+		return redactAnySlice(typed, depth)
+	case error:
+		// A Go error has no exported fields, so the JSON round trip below would turn it
+		// into an empty object; keep its message instead.
+		return errorMessage(typed)
 	default:
-		encoded, err := json.Marshal(value)
-		if err == nil {
-			var decoded any
-			if json.Unmarshal(encoded, &decoded) == nil {
-				switch decoded.(type) {
-				case map[string]any, []any:
-					return redactAnyDepth(decoded, depth+1)
-				}
-			}
+		return redactStructured(value, depth)
+	}
+}
+
+// errorMessage returns the message of err. A nil pointer stored in an error value is
+// logged as null, as before, because calling Error on it could dereference nil.
+func errorMessage(err error) any {
+	if reflected := reflect.ValueOf(err); reflected.Kind() == reflect.Pointer && reflected.IsNil() {
+		return nil
+	}
+	return err.Error()
+}
+
+func redactMapValues(values map[string]any, depth int) map[string]any {
+	copyOfMap := make(map[string]any, len(values))
+	for key, nested := range values {
+		if isSensitiveKey(key) {
+			copyOfMap[key] = "[REDACTED]"
+		} else {
+			copyOfMap[key] = redactAnyDepth(nested, depth+1)
 		}
+	}
+	return copyOfMap
+}
+
+func redactStringMap(values map[string]string) map[string]string {
+	copyOfMap := make(map[string]string, len(values))
+	for key, nested := range values {
+		if isSensitiveKey(key) {
+			copyOfMap[key] = "[REDACTED]"
+		} else {
+			copyOfMap[key] = nested
+		}
+	}
+	return copyOfMap
+}
+
+func redactAnySlice(values []any, depth int) []any {
+	copyOfSlice := make([]any, len(values))
+	for i, nested := range values {
+		copyOfSlice[i] = redactAnyDepth(nested, depth+1)
+	}
+	return copyOfSlice
+}
+
+// redactStructured redacts a struct or another value that encodes to a JSON object or
+// array; any other value is returned unchanged.
+func redactStructured(value any, depth int) any {
+	encoded, err := json.Marshal(value)
+	if err != nil {
 		return value
 	}
+	var decoded any
+	if json.Unmarshal(encoded, &decoded) != nil {
+		return value
+	}
+	switch decoded.(type) {
+	case map[string]any, []any:
+		return redactAnyDepth(decoded, depth+1)
+	}
+	return value
 }
