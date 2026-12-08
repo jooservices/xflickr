@@ -127,3 +127,17 @@ func TestHandlerLogsAnErrorAttributeAsItsMessage(t *testing.T) {
 		t.Fatalf("record = %v, want error boom and the secret redacted", record)
 	}
 }
+
+type titledError struct{ title string }
+
+func (e *titledError) Error() string { return e.title }
+
+func TestRedactAnyDoesNotCallErrorOnATypedNilPointer(t *testing.T) {
+	var missing *titledError
+	if got := redactAny(error(missing)); got != nil {
+		t.Fatalf("redactAny(typed nil error) = %#v, want nil", got)
+	}
+	if got := redactAny(&titledError{title: "present"}); got != "present" {
+		t.Fatalf("redactAny(error) = %#v, want its message", got)
+	}
+}

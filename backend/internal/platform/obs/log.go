@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 )
 
 // NewHandler creates a JSON slog handler that also forwards records to the
@@ -167,10 +168,19 @@ func redactAnyDepth(value any, depth int) any {
 	case error:
 		// A Go error has no exported fields, so the JSON round trip below would turn it
 		// into an empty object; keep its message instead.
-		return typed.Error()
+		return errorMessage(typed)
 	default:
 		return redactStructured(value, depth)
 	}
+}
+
+// errorMessage returns the message of err. A nil pointer stored in an error value is
+// logged as null, as before, because calling Error on it could dereference nil.
+func errorMessage(err error) any {
+	if reflected := reflect.ValueOf(err); reflected.Kind() == reflect.Pointer && reflected.IsNil() {
+		return nil
+	}
+	return err.Error()
 }
 
 func redactMapValues(values map[string]any, depth int) map[string]any {
