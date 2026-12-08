@@ -1,11 +1,13 @@
 ARG GO_VERSION=1.27.4
+ARG VERSION=dev
 FROM golang:${GO_VERSION}-alpine AS go-build
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./backend/
 WORKDIR /src/backend
+ARG VERSION
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/xflickr ./cmd/xflickr
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/xflickr ./cmd/xflickr
 
 FROM node:24-alpine AS web-build
 WORKDIR /src/web
