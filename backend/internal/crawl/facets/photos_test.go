@@ -184,3 +184,31 @@ func pagePayload(pages, page, count int) string {
 	}
 	return fmt.Sprintf(`{"photos":{"page":%d,"pages":%d,"perpage":500,"photo":[%s]}}`, page, pages, strings.Join(items, ","))
 }
+
+func TestExtractSizesKeepsDimensionsWhenFlickrReturnsThem(t *testing.T) {
+	raw := []byte(`{"url_sq":"https://live.staticflickr.com/1/a_s.jpg","width_sq":75,"height_sq":75,` +
+		`"url_m":"https://live.staticflickr.com/1/a.jpg","width_m":"500","height_m":"333",` +
+		`"url_l":"https://live.staticflickr.com/1/a_b.jpg"}`)
+	got := extractSizes(raw)
+	if len(got) != 3 {
+		t.Fatalf("extractSizes() returned %d sizes, want 3: %#v", len(got), got)
+	}
+	want := map[string][2]int{"url_sq": {75, 75}, "url_m": {500, 333}, "url_l": {0, 0}}
+	for _, size := range got {
+		if size.Width != want[size.Source][0] || size.Height != want[size.Source][1] {
+			t.Errorf("%s dimensions = %dx%d, want %v", size.Source, size.Width, size.Height, want[size.Source])
+		}
+	}
+	encoded, err := json.Marshal(got[2])
+	if err != nil || strings.Contains(string(encoded), "width") {
+		t.Fatalf("a size without dimensions must not store width or height: %s %v", encoded, err)
+	}
+}
+
+func TestExtractSizesIgnoresUnusableDimensions(t *testing.T) {
+	raw := []byte(`{"url_m":"https://live.staticflickr.com/1/a.jpg","width_m":"wide","height_m":-4}`)
+	got := extractSizes(raw)
+	if len(got) != 1 || got[0].Width != 0 || got[0].Height != 0 {
+		t.Fatalf("extractSizes() = %#v, want one size with no dimensions", got)
+	}
+}

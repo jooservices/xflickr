@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import type { CatalogFavorite, CatalogPhoto } from '../../shared/api/gen/models';
+import type { CatalogFavorite } from '../../shared/api/gen/models';
 import { useI18n } from '../../shared/i18n';
 import { buildJustifiedRows } from './layout';
+import { visualFor } from './visual';
 import styles from './LibraryPage.module.css';
-
-type PhotoVisual = { id: number; photo: CatalogPhoto; url?: string; ratio: number };
 
 type PhotoGridProps = {
   photos: CatalogFavorite[];
@@ -16,30 +15,6 @@ type PhotoGridProps = {
   onToggleSelected: (photoId: number) => void;
   onOpenPhoto: (photoId: number, opener: HTMLButtonElement) => void;
 };
-
-function visualFor(photo: CatalogPhoto): PhotoVisual {
-  // Confirmed sizes carry their image link in `source`; provisional ones in `url`.
-  const confirmed = photo.sizes_status === 'confirmed';
-  const candidates = photo.sizes.flatMap((size) => {
-    const link = confirmed ? size.source : size.url;
-    return link !== undefined &&
-      link !== '' &&
-      size.width !== undefined &&
-      size.height !== undefined &&
-      size.width > 0 &&
-      size.height > 0
-      ? [{ url: link, width: size.width, height: size.height }]
-      : [];
-  });
-  candidates.sort((left, right) => left.width * left.height - right.width * right.height);
-  const size = candidates.find((candidate) => candidate.width >= 320) ?? candidates[0];
-  return {
-    id: photo.id,
-    photo,
-    ...(size === undefined ? {} : { url: size.url }),
-    ratio: size === undefined ? 4 / 3 : size.width / size.height,
-  };
-}
 
 export function PhotoGrid({
   photos,
