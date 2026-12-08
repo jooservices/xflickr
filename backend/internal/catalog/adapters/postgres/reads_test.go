@@ -135,7 +135,7 @@ func assignReadValues(dest []any, values []any) error {
 }
 
 func readTestPhotoRow(id int64, extra ...any) []any {
-	values := []any{id, "owner", "title", "description", []string{"tag"}, pgtype.Timestamptz{}, pgtype.Timestamptz{}, time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC), "public", "confirmed", []byte(`[ {"label":"Large","width":1200,"height":800} ]`), "ready"}
+	values := []any{id, "owner", "title", "description", []string{"tag"}, pgtype.Timestamptz{}, pgtype.Timestamptz{}, time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC), "public", "confirmed", []byte(`[ {"label":"Large","width":1200,"height":800} ]`), "ready", "65535", "secret"}
 	return append(values, extra...)
 }
 
