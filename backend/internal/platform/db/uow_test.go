@@ -34,6 +34,19 @@ func TestUnitOfWorkDoCommitsSerializableTransaction(t *testing.T) {
 	}
 }
 
+func TestUnitOfWorkWithIsolationBeginsAtTheConfiguredLevel(t *testing.T) {
+	tx := &fakeUnitOfWorkTx{}
+	database := &fakeUnitOfWorkDB{transactions: []*fakeUnitOfWorkTx{tx}}
+	uow := NewUnitOfWork(database, WithIsolation(pgx.ReadCommitted))
+
+	if err := uow.Do(t.Context(), func(Tx) error { return nil }); err != nil {
+		t.Fatalf("Do() error = %v", err)
+	}
+	if database.options[0].IsoLevel != pgx.ReadCommitted || tx.commits != 1 {
+		t.Fatalf("isolation/commits = %v/%d, want read committed/1", database.options[0].IsoLevel, tx.commits)
+	}
+}
+
 func TestUnitOfWorkRetriesSerializationFailureUpToThreeAttempts(t *testing.T) {
 	first := &fakeUnitOfWorkTx{}
 	second := &fakeUnitOfWorkTx{}

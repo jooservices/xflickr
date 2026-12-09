@@ -173,6 +173,30 @@ func TestConsumeRetriesDatabaseAndMarkFailures(t *testing.T) {
 	}
 }
 
+// An idle poll used to end in a rollback, which counted as an aborted transaction
+// twenty times a second on production (JOOXF-532).
+func TestConsumeOneCommitsWhenNoEventIsPending(t *testing.T) {
+	tx := &fakeOutboxTx{row: fakeRow{err: pgx.ErrNoRows}}
+	database := &fakeConsumerDB{transactions: []pgx.Tx{tx}}
+	processed, err := NewConsumer(database).consumeOne(t.Context(), "topic", func(context.Context, Event) error {
+		t.Fatal("handler called without an event")
+		return nil
+	})
+	if err != nil || processed || tx.commits != 1 {
+		t.Fatalf("consumeOne() processed/err/commits = %v/%v/%d", processed, err, tx.commits)
+	}
+}
+
+func TestConsumeOneReportsIdleCommitFailure(t *testing.T) {
+	commitErr := errors.New("connection lost")
+	tx := &fakeOutboxTx{row: fakeRow{err: pgx.ErrNoRows}, commitErr: commitErr}
+	database := &fakeConsumerDB{transactions: []pgx.Tx{tx}}
+	_, err := NewConsumer(database).consumeOne(t.Context(), "topic", func(context.Context, Event) error { return nil })
+	if !errors.Is(err, commitErr) {
+		t.Fatalf("consumeOne() error = %v, want the idle commit failure", err)
+	}
+}
+
 func TestConsumePollsWhenNoEventAndReturnsContextError(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	tx := &fakeOutboxTx{row: fakeRow{err: pgx.ErrNoRows}}
@@ -184,7 +208,7 @@ func TestConsumePollsWhenNoEventAndReturnsContextError(t *testing.T) {
 		t.Fatal("handler called without an event")
 		return nil
 	})
-	if !errors.Is(err, context.Canceled) || tx.commits != 0 || tx.rollbacks == 0 {
+	if !errors.Is(err, context.Canceled) || tx.commits == 0 {
 		t.Fatalf("Consume() error/tx = %v/%+v", err, tx)
 	}
 }

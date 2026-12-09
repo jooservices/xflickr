@@ -29,15 +29,33 @@ type Beginner interface {
 // UnitOfWork runs a callback in an atomic PostgreSQL transaction.
 type UnitOfWork struct {
 	database Beginner
+	level    pgx.TxIsoLevel
 }
 
-// NewUnitOfWork creates a unit of work backed by database.
-func NewUnitOfWork(database Beginner) *UnitOfWork {
-	return &UnitOfWork{database: database}
+// UnitOfWorkOption changes how a unit of work begins its transactions.
+type UnitOfWorkOption func(*UnitOfWork)
+
+// WithIsolation sets the isolation level of every transaction. Use it only for
+// a write path whose read-then-write steps are all guarded by explicit row
+// locks: SERIALIZABLE, the default, cancels concurrent writers of shared hot
+// indexes even when no invariant is at stake.
+func WithIsolation(level pgx.TxIsoLevel) UnitOfWorkOption {
+	return func(uow *UnitOfWork) { uow.level = level }
 }
 
-// Do runs fn in a serializable transaction. Serialization failures retry up to
-// MaxTransactionAttempts times; other failures are returned immediately.
+// NewUnitOfWork creates a unit of work backed by database. Without options its
+// transactions are SERIALIZABLE.
+func NewUnitOfWork(database Beginner, options ...UnitOfWorkOption) *UnitOfWork {
+	uow := &UnitOfWork{database: database, level: pgx.Serializable}
+	for _, option := range options {
+		option(uow)
+	}
+	return uow
+}
+
+// Do runs fn in a transaction at the configured isolation level. Serialization
+// failures retry up to MaxTransactionAttempts times; other failures are
+// returned immediately.
 func (uow *UnitOfWork) Do(ctx context.Context, fn func(Tx) error) error {
 	if uow == nil || uow.database == nil {
 		return errors.New("db: unit of work database is required")
@@ -54,7 +72,7 @@ func (uow *UnitOfWork) Do(ctx context.Context, fn func(Tx) error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		tx, err := uow.database.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+		tx, err := uow.database.BeginTx(ctx, pgx.TxOptions{IsoLevel: uow.level})
 		if err != nil {
 			return fmt.Errorf("db: begin unit of work: %w", err)
 		}

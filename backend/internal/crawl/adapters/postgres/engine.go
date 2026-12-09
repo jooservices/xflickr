@@ -55,11 +55,20 @@ func NewEngine(pool *pgxpool.Pool, catalog CatalogFactory) (*Engine, error) {
 	if catalog == nil {
 		return nil, errors.New("crawl: catalog writer factory is required")
 	}
-	uow := db.NewUnitOfWork(pool)
-	run := func(ctx context.Context, fn func(Conn) error) error {
+	return &Engine{conn: pool, run: newTxRunner(pool), catalog: catalog}, nil
+}
+
+// newTxRunner runs a crawl page commit at READ COMMITTED. A page commit locks its
+// work item, crawl interest and scan rows with SELECT ... FOR UPDATE, and writes
+// photos in id order with idempotent upserts, so nothing needs SERIALIZABLE.
+// Under SERIALIZABLE, concurrent workers writing the shared photo, observation
+// and favorite indexes were cancelled about once per second (JOOXF-532), and each
+// cancelled commit repeated up to 500 upserts.
+func newTxRunner(database db.Beginner) txRunner {
+	uow := db.NewUnitOfWork(database, db.WithIsolation(pgx.ReadCommitted))
+	return func(ctx context.Context, fn func(Conn) error) error {
 		return uow.Do(ctx, func(tx db.Tx) error { return fn(tx) })
 	}
-	return &Engine{conn: pool, run: run, catalog: catalog}, nil
 }
 
 const itemColumns = `id, kind, subject_key, COALESCE(user_id, 0), depth, state, attempts, cursor`
