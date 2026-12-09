@@ -16,6 +16,37 @@ import (
 	"github.com/jooservices/xflickr/internal/crawl/domain"
 )
 
+type isolationDB struct {
+	options []pgx.TxOptions
+}
+
+func (database *isolationDB) BeginTx(_ context.Context, options pgx.TxOptions) (pgx.Tx, error) {
+	database.options = append(database.options, options)
+	return &isolationTx{}, nil
+}
+
+type isolationTx struct{ pgx.Tx }
+
+func (*isolationTx) Commit(context.Context) error   { return nil }
+func (*isolationTx) Rollback(context.Context) error { return nil }
+
+// Page commits run at READ COMMITTED: SERIALIZABLE cancelled concurrent workers
+// about once a second on production (JOOXF-532).
+func TestNewTxRunnerBeginsPageCommitsAtReadCommitted(t *testing.T) {
+	database := &isolationDB{}
+	called := false
+	err := newTxRunner(database)(t.Context(), func(Conn) error {
+		called = true
+		return nil
+	})
+	if err != nil || !called {
+		t.Fatalf("run() error/called = %v/%v", err, called)
+	}
+	if len(database.options) != 1 || database.options[0].IsoLevel != pgx.ReadCommitted {
+		t.Fatalf("transaction options = %+v, want one read committed transaction", database.options)
+	}
+}
+
 type engExec struct {
 	sql  string
 	args []any

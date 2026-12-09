@@ -148,6 +148,11 @@ func (consumer *Consumer) consumeOne(ctx context.Context, topic string, handler 
 		topic,
 	).Scan(&event.ID, &event.Topic, &event.Key, &event.Payload, &event.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// Nothing pending: end the read-only transaction with a commit. A rollback
+		// here counted as an aborted transaction on every idle poll (JOOXF-532).
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("outbox: close idle poll: %w", err)
+		}
 		return false, nil
 	}
 	if err != nil {

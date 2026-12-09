@@ -3,6 +3,22 @@
 All notable changes to XFlickr are listed here. The format follows Keep a Changelog and the
 project uses semantic versioning. Version 0.x releases are not feature complete.
 
+## [0.1.1] - 2026-12-09
+
+Production fix for database load found while the crawl ran for the first time (JOOXF-532).
+
+### Fixed
+
+- Crawl page commits no longer run as SERIALIZABLE transactions. Concurrent workers writing the
+  shared photo, observation and favorite indexes were cancelled with "could not serialize access"
+  about 0.5 times per second on production (10,898 times in 6.4 hours), and each cancelled commit
+  repeated up to 500 upserts. The commit already locks its work item, crawl interest and scan rows
+  and writes photos in id order, so it now runs at READ COMMITTED. Every other write path keeps
+  SERIALIZABLE.
+- An idle outbox poll commits its empty transaction instead of rolling it back. Two consumers polled
+  every 100 ms, which counted as 20 aborted transactions per second and raised the PostgreSQL
+  high-rollback-rate alert.
+
 ## [0.1.0] - 2026-12-09
 
 First tagged release. It runs in production as one container image whose roles are chosen with
@@ -37,4 +53,5 @@ First tagged release. It runs in production as one container image whose roles a
 - Photos stored before this release have no stored dimensions, so the grid uses a default ratio for
   them until they are crawled again.
 
+[0.1.1]: https://github.com/jooservices/xflickr/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jooservices/xflickr/releases/tag/v0.1.0
