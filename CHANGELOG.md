@@ -13,8 +13,8 @@ Production fix for database load found while the crawl ran for the first time (J
   shared photo, observation and favorite indexes were cancelled with "could not serialize access"
   about 0.5 times per second on production (10,898 times in 6.4 hours), and each cancelled commit
   repeated up to 500 upserts. The commit already locks its work item, crawl interest and scan rows
-  and writes photos in id order, so it now runs at READ COMMITTED. Every other write path keeps
-  SERIALIZABLE.
+  and writes photos in id order, so it now runs at READ COMMITTED. The unit of work still begins
+  SERIALIZABLE by default, so accounts, settings, sync and identity writes are unchanged.
 - An idle outbox poll commits its empty transaction instead of rolling it back. Two consumers polled
   every 100 ms, which counted as 20 aborted transactions per second and raised the PostgreSQL
   high-rollback-rate alert.

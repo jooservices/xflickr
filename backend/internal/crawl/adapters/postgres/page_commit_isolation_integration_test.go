@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -29,6 +30,16 @@ const (
 func writePageBatches(t *testing.T, pool *pgxpool.Pool, level pgx.TxIsoLevel) int64 {
 	t.Helper()
 	base := time.Now().UnixNano() % 1_000_000_000 * 1000
+	pattern := fmt.Sprintf("iso-%d-%%", base)
+	t.Cleanup(func() {
+		ctx := context.Background()
+		if _, err := pool.Exec(ctx, `DELETE FROM photos WHERE owner_nsid LIKE $1`, pattern); err != nil {
+			t.Errorf("remove committed fixture photos: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM people WHERE nsid LIKE $1`, pattern); err != nil {
+			t.Errorf("remove committed fixture people: %v", err)
+		}
+	})
 	var conflicts atomic.Int64
 	var wg sync.WaitGroup
 	for worker := range isolationWorkers {

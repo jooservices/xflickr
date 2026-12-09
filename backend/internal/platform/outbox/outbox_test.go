@@ -188,11 +188,12 @@ func TestConsumeOneCommitsWhenNoEventIsPending(t *testing.T) {
 }
 
 func TestConsumeOneReportsIdleCommitFailure(t *testing.T) {
-	tx := &fakeOutboxTx{row: fakeRow{err: pgx.ErrNoRows}, commitErr: errors.New("connection lost")}
+	commitErr := errors.New("connection lost")
+	tx := &fakeOutboxTx{row: fakeRow{err: pgx.ErrNoRows}, commitErr: commitErr}
 	database := &fakeConsumerDB{transactions: []pgx.Tx{tx}}
 	_, err := NewConsumer(database).consumeOne(t.Context(), "topic", func(context.Context, Event) error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "close idle poll") {
-		t.Fatalf("consumeOne() error = %v, want close idle poll failure", err)
+	if !errors.Is(err, commitErr) {
+		t.Fatalf("consumeOne() error = %v, want the idle commit failure", err)
 	}
 }
 
