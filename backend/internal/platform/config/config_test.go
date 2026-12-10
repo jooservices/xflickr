@@ -50,6 +50,9 @@ func TestLoadFromEnvAppliesDefaults(t *testing.T) {
 	if cfg.HTTPPort != 8080 || cfg.InternalHTTPAddr != "" || cfg.LogLevel != "info" {
 		t.Errorf("runtime defaults = port %d, level %q", cfg.HTTPPort, cfg.LogLevel)
 	}
+	if cfg.CrawlWorkers != 6 {
+		t.Errorf("crawl workers default = %d, want 6", cfg.CrawlWorkers)
+	}
 }
 
 func TestLoadFromEnvReadsFieldsAndTicketPrefixes(t *testing.T) {
@@ -105,6 +108,7 @@ func TestLoadFromEnvReadsFieldsAndTicketPrefixes(t *testing.T) {
 		"XFLICKR_MASTER_KEYS":         "test-v1:AA==",
 		"XFLICKR_MASTER_KEY_ACTIVE":   "test-v1",
 		"HTTP_PORT":                   "9080",
+		"CRAWL_WORKERS":               "8",
 		"INTERNAL_HTTP_ADDR":          "192.168.2.10:8081",
 		"LOG_LEVEL":                   "DEBUG",
 	} {
@@ -144,6 +148,9 @@ func TestLoadFromEnvReadsFieldsAndTicketPrefixes(t *testing.T) {
 	}
 	if cfg.Node.ID != "node-worktree-68" || cfg.Crypto.MasterKeys != "test-v1:AA==" || cfg.Crypto.ActiveMasterKeyID != "test-v1" || cfg.HTTPPort != 9080 || cfg.InternalHTTPAddr != "192.168.2.10:8081" || cfg.LogLevel != "debug" {
 		t.Errorf("identity/runtime values not loaded: node %#v crypto %#v port %d level %q", cfg.Node, cfg.Crypto, cfg.HTTPPort, cfg.LogLevel)
+	}
+	if cfg.CrawlWorkers != 8 {
+		t.Errorf("CRAWL_WORKERS override = %d, want 8", cfg.CrawlWorkers)
 	}
 	if cfg.CallLog.RetentionDays != 45 {
 		t.Errorf("call log retention = %d, want 45", cfg.CallLog.RetentionDays)
@@ -187,6 +194,8 @@ func TestLoadFromEnvValidatesSettings(t *testing.T) {
 		want  string
 	}{
 		{name: "http port low", key: "HTTP_PORT", value: "0", want: "HTTP_PORT"},
+		{name: "crawl workers zero", key: "CRAWL_WORKERS", value: "0", want: "CRAWL_WORKERS"},
+		{name: "crawl workers above the limit", key: "CRAWL_WORKERS", value: "65", want: "CRAWL_WORKERS"},
 		{name: "database port high", key: "DB_PORT", value: "65536", want: "DB_PORT"},
 		{name: "database pool minimum exceeds maximum", key: "DB_MIN_CONNS", value: "21", want: "DB_MIN_CONNS"},
 		{name: "database pool maximum is zero", key: "DB_MAX_CONNS", value: "0", want: "DB_MAX_CONNS"},
@@ -462,7 +471,7 @@ func clearConfigEnvironment(t *testing.T) {
 		"OLLAMA_URL", "OLLAMA_CAPTION_MODEL", "OLLAMA_EMBEDDING_MODEL",
 		"MAIL_SMTP_ADDR", "MAIL_FROM", "MAIL_SMTP_USERNAME", "MAIL_SMTP_PASSWORD",
 		"OPENOBSERVE_URL", "OPENOBSERVE_USERNAME", "OPENOBSERVE_PASSWORD", "OPENOBSERVE_ORG", "OPENOBSERVE_STREAM",
-		"NODE_ID", "XFLICKR_MASTER_KEYS", "XFLICKR_MASTER_KEY_ACTIVE", "HTTP_PORT", "LOG_LEVEL",
+		"NODE_ID", "XFLICKR_MASTER_KEYS", "XFLICKR_MASTER_KEY_ACTIVE", "HTTP_PORT", "CRAWL_WORKERS", "LOG_LEVEL",
 	} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {

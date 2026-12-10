@@ -61,6 +61,7 @@ func (cfg *Config) validate() error {
 		cfg.validateIdentity,
 		cfg.validateFlickr,
 		cfg.validateHTTPPort,
+		cfg.validateCrawlWorkers,
 		cfg.validateInternalHTTPAddr,
 		cfg.DB.Validate,
 		cfg.validateMail,
@@ -116,6 +117,16 @@ func parseHTTPURL(raw string) (*url.URL, bool) {
 		return nil, false
 	}
 	return parsed, true
+}
+
+// MaxCrawlWorkers bounds CRAWL_WORKERS: the Flickr quota is the real limit, so a larger value only holds database connections.
+const MaxCrawlWorkers = 64
+
+func (cfg *Config) validateCrawlWorkers() error {
+	if cfg.CrawlWorkers < 1 || cfg.CrawlWorkers > MaxCrawlWorkers {
+		return fmt.Errorf("CRAWL_WORKERS must be between 1 and %d", MaxCrawlWorkers)
+	}
+	return nil
 }
 
 func (cfg *Config) validateHTTPPort() error {

@@ -60,7 +60,7 @@ func (crawlRole) Run(ctx context.Context) error {
 	defer redisClient.Close()
 	stopMetrics := startMetricsCollection(ctx, pool, redisClient, cfg, "crawl", "", false, slog.Default())
 	defer stopMetrics()
-	queueAdapter, err := newRiverWithSettings(ctx, pool, map[string]int{scheduleriver.PhotoQueue: crawlWorkers, scheduleriver.PhotoExtrasQueue: 1, accountsapp.VerifyQueue: 1})
+	queueAdapter, err := newRiverWithSettings(ctx, pool, map[string]int{scheduleriver.PhotoQueue: cfg.CrawlWorkers, scheduleriver.PhotoExtrasQueue: 1, accountsapp.VerifyQueue: 1})
 	if err != nil {
 		return err
 	}
