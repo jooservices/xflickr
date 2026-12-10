@@ -31,9 +31,6 @@ import (
 	flickrclient "github.com/jooservices/xflickr/pkg/flickr"
 )
 
-// crawlWorkers is how many sync-queue jobs one crawl process runs at once.
-const crawlWorkers = 4
-
 // registerCrawlJobs registers one River handler per crawl facet. Each job is
 // one page of one work item, run by the crawl engine.
 func registerCrawlJobs(queueAdapter *queue.River, engine *crawlapp.Engine) error {

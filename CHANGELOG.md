@@ -3,6 +3,15 @@
 All notable changes to XFlickr are listed here. The format follows Keep a Changelog and the
 project uses semantic versioning. Version 0.x releases are not feature complete.
 
+## [0.1.2] - 2026-12-11
+
+### Changed
+
+- The number of crawl workers is a setting, `CRAWL_WORKERS` (default 6, accepted 1 to 64), instead of a
+  constant of 4. On production 4 workers made 2,413 successful Flickr calls in the last full hour against
+  a usable quota of 3,400, with no wait for quota, so 6 workers use the quota that was left. The quota
+  governor stays the hard limit (JOOXF-534).
+
 ## [0.1.1] - 2026-12-09
 
 Production fix for database load found while the crawl ran for the first time (JOOXF-532).
@@ -53,5 +62,6 @@ First tagged release. It runs in production as one container image whose roles a
 - Photos stored before this release have no stored dimensions, so the grid uses a default ratio for
   them until they are crawled again.
 
+[0.1.2]: https://github.com/jooservices/xflickr/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jooservices/xflickr/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jooservices/xflickr/releases/tag/v0.1.0

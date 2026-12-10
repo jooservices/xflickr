@@ -30,6 +30,7 @@ type Config struct {
 	Flickr   FlickrConfig
 	CallLog  CallLogConfig
 
+	CrawlWorkers     int
 	DownloadLinkTTL  time.Duration
 	HTTPPort         int
 	InternalHTTPAddr string
@@ -37,6 +38,7 @@ type Config struct {
 }
 
 type runtimeConfig struct {
+	CrawlWorkers     int           `env:"CRAWL_WORKERS" envDefault:"6"`
 	DownloadLinkTTL  time.Duration `env:"DOWNLOAD_LINK_TTL" envDefault:"15m"`
 	HTTPPort         int           `env:"HTTP_PORT" envDefault:"8080"`
 	InternalHTTPAddr string        `env:"INTERNAL_HTTP_ADDR"`
@@ -263,6 +265,7 @@ func LoadFromEnv(values map[string]string) (Config, error) {
 			return Config{}, fmt.Errorf("parse environment: %w", err)
 		}
 	}
+	cfg.CrawlWorkers = runtime.CrawlWorkers
 	cfg.DownloadLinkTTL = runtime.DownloadLinkTTL
 	cfg.HTTPPort = runtime.HTTPPort
 	cfg.InternalHTTPAddr = strings.TrimSpace(runtime.InternalHTTPAddr)
@@ -312,7 +315,7 @@ func normalizeDatabaseEnvironment(values map[string]string) map[string]string {
 // URL user information and query parameters may also contain secrets.
 func (cfg Config) String() string {
 	return fmt.Sprintf(
-		"Config{DB:{host:%q port:%d name:%q user:%q password:%s}, Redis:{host:%q port:%d db:%d prefix:%q username:%q password:%s}, Search:{endpoint_configured:%t username:%q password:%s index_prefix:%q}, Blob:{driver:%q local_dir:%q s3_endpoint_configured:%t s3_region:%q s3_bucket:%q s3_access_key:%s s3_secret_key:%s}, AI:{endpoint_configured:%t caption_model:%q embedding_model:%q}, Mail:{smtp_addr:%q from:%q username:%q password:%s}, Obs:{endpoint_configured:%t org:%q stream:%q username:%q password:%s}, Node:{id:%q}, CallLog:{retention_days:%d}, Crypto:{master_keys:%s active_master_key_id:%s}, HTTPPort:%d InternalHTTPAddr:%q LogLevel:%q}",
+		"Config{DB:{host:%q port:%d name:%q user:%q password:%s}, Redis:{host:%q port:%d db:%d prefix:%q username:%q password:%s}, Search:{endpoint_configured:%t username:%q password:%s index_prefix:%q}, Blob:{driver:%q local_dir:%q s3_endpoint_configured:%t s3_region:%q s3_bucket:%q s3_access_key:%s s3_secret_key:%s}, AI:{endpoint_configured:%t caption_model:%q embedding_model:%q}, Mail:{smtp_addr:%q from:%q username:%q password:%s}, Obs:{endpoint_configured:%t org:%q stream:%q username:%q password:%s}, Node:{id:%q}, CallLog:{retention_days:%d}, Crypto:{master_keys:%s active_master_key_id:%s}, CrawlWorkers:%d HTTPPort:%d InternalHTTPAddr:%q LogLevel:%q}",
 		cfg.DB.Host, cfg.DB.Port, cfg.DB.Name, cfg.DB.User, mask(cfg.DB.Password),
 		cfg.Redis.Host, cfg.Redis.Port, cfg.Redis.DB, cfg.Redis.Prefix, cfg.Redis.Username, mask(cfg.Redis.Password),
 		cfg.Search.URL != "", cfg.Search.Username, mask(cfg.Search.Password), cfg.Search.IndexPrefix,
@@ -321,7 +324,7 @@ func (cfg Config) String() string {
 		cfg.AI.URL != "", cfg.AI.CaptionModel, cfg.AI.EmbeddingModel,
 		cfg.Mail.SMTPAddr, cfg.Mail.From, cfg.Mail.Username, mask(cfg.Mail.Password),
 		cfg.Obs.URL != "", cfg.Obs.Org, cfg.Obs.Stream, cfg.Obs.Username, mask(cfg.Obs.Password),
-		cfg.Node.ID, cfg.CallLog.RetentionDays, mask(cfg.Crypto.MasterKeys), mask(cfg.Crypto.ActiveMasterKeyID), cfg.HTTPPort, cfg.InternalHTTPAddr, cfg.LogLevel,
+		cfg.Node.ID, cfg.CallLog.RetentionDays, mask(cfg.Crypto.MasterKeys), mask(cfg.Crypto.ActiveMasterKeyID), cfg.CrawlWorkers, cfg.HTTPPort, cfg.InternalHTTPAddr, cfg.LogLevel,
 	)
 }
 
